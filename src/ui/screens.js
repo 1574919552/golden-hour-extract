@@ -28,10 +28,17 @@ export class Screens {
 
   refresh() {
     clearTargets();
+    // 整页重画会丢掉滚动位置（买东西、卖东西、装备后跳回顶部）：按「类名 + 序号」记下再恢复
+    const key = el => el.className + '#' + [...this.root.getElementsByClassName(el.className)].indexOf(el);
+    const keep = new Map();
+    const view = this.mode + '/' + this.tab, ok = el => typeof el.className === 'string' && el.className;
+    if (view === this.lastView) for (const el of this.root.querySelectorAll('*')) if (el.scrollTop > 0 && ok(el)) keep.set(key(el), el.scrollTop);
+    this.lastView = view;
     if (this.mode === 'hideout') this.drawHideout();
     else if (this.mode === 'loot') this.drawLoot();
     else if (this.mode === 'pause') this.drawPause();
     else if (this.mode === 'result') this.drawResult();
+    if (keep.size) for (const el of this.root.querySelectorAll('*')) { const t = ok(el) && keep.get(key(el)); if (t) el.scrollTop = t; }
   }
 
   // ---------- 装备面板（局外局内共用） ----------
