@@ -4252,6 +4252,7 @@ void main() {
     vec2 ruv = vLkR.xy / vLkR.w + (normal.xy - nonPerturbedNormal.xy) * 0.035;
     float rr = roughnessFactor;
     vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // \u9650\u4EAE\uFF0C\u907F\u514D\u7B52\u706F\u5012\u5F71\u53D8\u6210\u523A\u773C\u65B9\u5757
+    if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
     float fr = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
     outgoingLight = outgoingLight * (1.0 - s * 0.5) + rc * s;
@@ -4658,6 +4659,8 @@ void main() {
     texture2D(tSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb +
     texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb
   ) * 0.25;
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); // \u9632\u6B62\u4E2A\u522B\u574F\u50CF\u7D20\u88AB\u6CDB\u5149\u653E\u5927\u6210\u5927\u7247\u8272\u5757
+  c = min(c, vec3(64.0));
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp((br - uThresh + 0.35) / 0.7, 0.0, 1.0);
   float w = max(br - uThresh, 0.0) + soft * soft * 0.25;
@@ -4673,6 +4676,7 @@ void main() {
 uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 void main() {
   vec4 c = texture2D(tSrc, vUv);
+  if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
   if (uBloom > 0.0) c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -4688,14 +4692,18 @@ uniform sampler2D tDepth; uniform mat4 uPInv; uniform vec2 uRes; uniform float u
 vec3 vp(vec2 uv) { vec4 v = uPInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
 void main() {
   if (texture2D(tDepth, vUv).x >= 1.0) { gl_FragColor = vec4(1.0); return; }
-  vec3 P = vp(vUv), N = normalize(cross(dFdx(P), dFdy(P)));
+  // \u63A0\u5C04\u89D2\uFF08\u8FDC\u5904\u5730\u9762\u3001\u89C6\u5E73\u7EBF\u9644\u8FD1\uFF09\u65F6\u4E24\u4E2A\u5BFC\u6570\u51E0\u4E4E\u5171\u7EBF\uFF0C\u53C9\u79EF\u63A5\u8FD1 0\uFF0C\u76F4\u63A5 normalize \u4F1A\u5F97\u5230 NaN\uFF0CN \u5361\u4E0A\u4F1A\u88AB\u6CDB\u5149\u6269\u6563\u6210\u6574\u6761\u82B1\u5C4F
+  vec3 P = vp(vUv), cr = cross(dFdx(P), dFdy(P));
+  if (dot(cr, cr) < 1e-14 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
+  vec3 N = cr * inversesqrt(dot(cr, cr));
   float rp = clamp(uRad * uPx / -P.z, 3.0, 80.0), a0 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, ao = 0.0;
   for (int i = 0; i < 10; i++) {
     float f = (float(i) + 0.5) / 10.0, a = a0 + float(i) * 2.39996;
-    vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = length(v);
+    vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = max(length(v), 1e-4);
     ao += max(dot(N, v / l) - 0.12, 0.0) * smoothstep(uRad * 2.2, uRad * 0.6, l);
   }
-  gl_FragColor = vec4(vec3(clamp(1.0 - ao * 0.2, 0.0, 1.0)), 1.0);
+  float o = clamp(1.0 - ao * 0.2, 0.0, 1.0);
+  gl_FragColor = vec4(vec3(isnan(o) ? 1.0 : o), 1.0);
 }`,X2=`
 uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
 void main() {

@@ -90,6 +90,7 @@ export function floorLook(mat, k, wet = 0, seam = 0) {
     vec2 ruv = vLkR.xy / vLkR.w + (normal.xy - nonPerturbedNormal.xy) * 0.035;
     float rr = roughnessFactor;
     vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
+    if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
     float fr = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
     outgoingLight = outgoingLight * (1.0 - s * 0.5) + rc * s;

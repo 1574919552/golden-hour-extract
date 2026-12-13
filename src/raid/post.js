@@ -14,6 +14,8 @@ void main() {
     texture2D(tSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb +
     texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb
   ) * 0.25;
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); // 防止个别坏像素被泛光放大成大片色块
+  c = min(c, vec3(64.0));
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp((br - uThresh + 0.35) / 0.7, 0.0, 1.0);
   float w = max(br - uThresh, 0.0) + soft * soft * 0.25;
@@ -33,6 +35,7 @@ const FINAL_FS = `
 uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 void main() {
   vec4 c = texture2D(tSrc, vUv);
+  if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
   if (uBloom > 0.0) c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -51,14 +54,18 @@ uniform sampler2D tDepth; uniform mat4 uPInv; uniform vec2 uRes; uniform float u
 vec3 vp(vec2 uv) { vec4 v = uPInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
 void main() {
   if (texture2D(tDepth, vUv).x >= 1.0) { gl_FragColor = vec4(1.0); return; }
-  vec3 P = vp(vUv), N = normalize(cross(dFdx(P), dFdy(P)));
+  // 掠射角（远处地面、视平线附近）时两个导数几乎共线，叉积接近 0，直接 normalize 会得到 NaN，N 卡上会被泛光扩散成整条花屏
+  vec3 P = vp(vUv), cr = cross(dFdx(P), dFdy(P));
+  if (dot(cr, cr) < 1e-14 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
+  vec3 N = cr * inversesqrt(dot(cr, cr));
   float rp = clamp(uRad * uPx / -P.z, 3.0, 80.0), a0 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, ao = 0.0;
   for (int i = 0; i < 10; i++) {
     float f = (float(i) + 0.5) / 10.0, a = a0 + float(i) * 2.39996;
-    vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = length(v);
+    vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = max(length(v), 1e-4);
     ao += max(dot(N, v / l) - 0.12, 0.0) * smoothstep(uRad * 2.2, uRad * 0.6, l);
   }
-  gl_FragColor = vec4(vec3(clamp(1.0 - ao * 0.2, 0.0, 1.0)), 1.0);
+  float o = clamp(1.0 - ao * 0.2, 0.0, 1.0);
+  gl_FragColor = vec4(vec3(isnan(o) ? 1.0 : o), 1.0);
 }`;
 const AOMUL_FS = `
 uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
