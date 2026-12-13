@@ -79,6 +79,7 @@ export function buildScene(map, renderer) {
   const refl = new FloorReflection();
   const objs = { scene, containers: [], extracts: [], dyn: [], anchors, hemi, hemiBase: hemi.intensity, refl };
   map.colliders = [];
+  map.barriers = [];
   map.colGrid = Array.from({ length: N * N }, () => null);
   const aoMats = [];
   const addCol = (x0, z0, x1, z1, y1, tall) => {
@@ -124,8 +125,19 @@ export function buildScene(map, renderer) {
   }
 
   // ---------- 天花板（投射阴影，让夕阳只从落地窗斜射进室内） ----------
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), ceilMat(theme));
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, WALL_H, S / 2); ceil.receiveShadow = true; ceil.castShadow = true; scene.add(ceil);
+  const hall=map.rooms.find(r=>r.ceiling);
+  const x0=hall.x*CELL,x1=x0+hall.w*CELL,z0=hall.y*CELL,z1=z0+hall.h*CELL;
+  // 分片封顶，UV 延续原始世界尺度
+  function roof(x,z,w,d,h=WALL_H){
+    const geo=new THREE.PlaneGeometry(w,d),uv=geo.attributes.uv;
+    for(let i=0;i<uv.count;i++) uv.setXY(i,(x+uv.getX(i)*w)/S,(z+uv.getY(i)*d)/S);
+    const ceil=new THREE.Mesh(geo,ceilMat(theme));
+    ceil.rotation.x=Math.PI/2;ceil.position.set(x+w/2,h,z+d/2);
+    ceil.receiveShadow=ceil.castShadow=true;scene.add(ceil);
+  }
+  roof(0,0,S,z0);roof(0,z1,S,S-z1);
+  roof(0,z0,x0,z1-z0);roof(x1,z0,S-x1,z1-z0);
+  roof(x0,z0,x1-x0,z1-z0,hall.ceiling);
 
   // ---------- 墙与外墙落地窗（夕阳 / 矩阵暗夜） ----------
   const isFloor = (x, y) => map.at(x, y) !== 1;
@@ -140,7 +152,12 @@ export function buildScene(map, renderer) {
     for (const [dx, dy, ry] of [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]]) {
       if (!isFloor(x + dx, y + dy) || !exterior(x - dx, y - dy, -dx, -dy)) continue;
       extWinSet.add(y * N + x);
-      const o = new THREE.Object3D(); o.position.set((x + 0.5 + dx * 0.502) * CELL, 0.4 + (WALL_H - 0.75) / 2, (y + 0.5 + dy * 0.502) * CELL); o.rotation.y = ry; o.updateMatrix(); wins.push(o.matrix);
+      const o = new THREE.Object3D(); o.position.set((x + 0.5 + dx * 0.502) * CELL, 0.4 + (WALL_H - 0.75) / 2, (y + 0.5 + dy * 0.502) * CELL); o.rotation.y = ry;
+      if(y===hall.y-1&&dy===1&&x>=hall.x&&x<hall.x+hall.w){
+        const h=hall.ceiling-1;
+        o.scale.y=h/(WALL_H-.75);o.position.y=.4+h/2;
+      }
+      o.updateMatrix(); wins.push(o.matrix);
       // 细黑窗框立柱（投射真实夕阳格栅阴影）
       const mp = new THREE.Object3D();
       mp.position.set((x + 0.5 + dx * 0.505 - dy * 0.5) * CELL, (WALL_H - 0.35) / 2 + 0.2, (y + 0.5 + dy * 0.505 + dx * 0.5) * CELL);
@@ -221,7 +238,7 @@ export function buildScene(map, renderer) {
     const n = Math.max(1, Math.floor(r.w * r.h / 30));
     for (let i = 0; i < n; i++) {
       const x = (r.x + r.w * (i + 0.5) / n) * CELL, z = (r.y + r.h / 2) * CELL;
-      anchors.push({ x, y: 3.0, z, c: isM ? 0xc2d8dc : 0xffc890, i: isM ? 2.1 : 3.2, d: isM ? 17 : 14, k: isM ? 1.4 : 1.15 });
+      anchors.push({ x, y: 3.0, z, c: isM ? 0xc2d8dc : 0xffc890, i: isM ? 2.1 : ['suite','vault','office'].includes(r.type) ? 1.65 : 3.2, d: isM ? 17 : 14, k: isM ? 1.4 : 1.15 });
     }
   }
 
@@ -244,6 +261,7 @@ export function buildScene(map, renderer) {
       const iz = (b.max.z - b.min.z) > 0.4 ? 0.02 : 0;
       addCol(b.min.x + ix, b.min.z + iz, b.max.x - ix, b.max.z - iz, b.max.y, !!p.tall);
     }
+    if(p.kind==='barrier') map.barriers.push(map.colliders.at(-1));
     propRoot.add(grp);
   }
   bakeWorld(propRoot, scene, true); // 全图家具按材质合并并投射静态夕阳阴影
@@ -315,12 +333,10 @@ export function buildScene(map, renderer) {
   for (const e of map.extracts) {
     if (!e.active) continue;
     const x = e.x * CELL, z = e.y * CELL;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.6, 48), new THREE.MeshBasicMaterial({ color: 0x7fe08f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.6, 48), new THREE.MeshBasicMaterial({ color: isM ? 0xbaffff : 0xffc267, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.03, z); scene.add(ring);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, WALL_H, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0x7fe08f, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false, fog: false }));
-    col.position.set(x, WALL_H / 2, z); scene.add(col);
-    anchors.push({ x, y: 1.5, z, c: 0x7fe08f, i: 8, d: 8, k: 1.4 });
-    e.ring = ring; e.col = col;
+    anchors.push({x,y:1.55,z,c:isM?0xc2ffff:0xffae51,i:5,d:7,k:1.5});
+    e.ring = ring;
   }
 
   bakeFloorAO(map);

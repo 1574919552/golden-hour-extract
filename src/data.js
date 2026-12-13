@@ -89,7 +89,7 @@ export const ITEMS = {
 
 export const MAPS = {
   solstice: {
-    id: 'solstice', name: '至日酒店 · 47F 空中层', tag: '黄金时刻 · 均衡综合', diff: '★☆☆', enemies: 11,
+    id: 'solstice', name: '奥瑞莲酒店 · 47F 拍卖层', tag: '黄金时刻 · 均衡综合', diff: '★☆☆', enemies: 11,
     desc: '酒店顶层被私人武装接管。暖金夕阳洒满大堂与金库，适合均衡搜刮与中距离交火。',
     highlights: '金条 · 古董花瓶 · 至日之心',
   },

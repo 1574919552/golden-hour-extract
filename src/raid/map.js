@@ -9,7 +9,7 @@ export function mulberry(seed) {
 }
 
 const ROOM_TYPES = {
-  lobby: { name: '空中大堂', floor: 0xcfc3ae, hard: 2 },
+  lobby: { name: '拍卖大厅', floor: 0xcfc3ae, hard: 2 },
   suite: { name: '总统套房', floor: 0x8a6a52 },
   room: { name: '客房', floor: 0x9c8468 },
   bar: { name: '日落酒廊', floor: 0x4f3a2c, hard: 1 },
@@ -32,20 +32,26 @@ export function generate(seed, theme = 'solstice') {
   const g = new Uint8Array(N * N).fill(1);
   const at = (x, y) => (x < 0 || y < 0 || x >= N || y >= N ? 1 : g[y * N + x]);
   const set = (x, y, v) => { if (x > 0 && y > 0 && x < N - 1 && y < N - 1) g[y * N + x] = v; };
-  const floorCol = new Uint32Array(N * N).fill(isM ? 0x1a2426 : 0x7a2b22);
+  const floorCol = new Uint32Array(N * N).fill(isM ? 0x1a2426 : 0xbba68c);
   const floorHard = new Uint8Array(N * N).fill(isM ? 2 : 0); // 地面种类：0 地毯 1 木地板 2 大理石 3 瓷砖
 
   // --- BSP 切分 ---
   const leaves = [];
-  (function split(x, y, w, h, d) {
+  function split(x, y, w, h, d) {
     const canH = w >= 14, canV = h >= 14;
     if (d > 4 || (!canH && !canV) || (d > 2 && rng() < 0.18)) { leaves.push({ x, y, w, h }); return; }
     const horiz = canH && (!canV || w > h ? true : rng() < 0.5);
     if (horiz) { const s = ri(6, w - 7); split(x, y, s, h, d + 1); split(x + s, y, w - s, h, d + 1); }
     else { const s = ri(6, h - 7); split(x, y, w, s, d + 1); split(x, y + s, w, h - s, d + 1); }
-  })(1, 1, N - 2, N - 2, 0);
+  }
+  // 北侧预留 22 × 28 米主厅，三面街区独立生成
+  leaves.push({hall:true});
+  split(1,1,15,16,1);
+  split(29,1,16,16,1);
+  split(1,17,44,28,0);
 
   const rooms = leaves.map((l, i) => {
+    if(l.hall)return {id:i,x:17,y:2,w:11,h:14,cx:22.5,cy:9,ceiling:isM?6:9};
     const w = Math.max(4, l.w - ri(2, 3)), h = Math.max(4, l.h - ri(2, 3));
     const x = l.x + 1 + Math.floor(rng() * Math.max(1, l.w - w - 1)), y = l.y + 1 + Math.floor(rng() * Math.max(1, l.h - h - 1));
     return { id: i, x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
@@ -56,17 +62,18 @@ export function generate(seed, theme = 'solstice') {
   const corridor = (a, b) => {
     let x = Math.floor(a.cx), y = Math.floor(a.cy); const tx = Math.floor(b.cx), ty = Math.floor(b.cy);
     const horizFirst = rng() < 0.5;
-    const carve = (cx, cy) => { for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) if (at(cx + ox, cy + oy) === 1) { set(cx + ox, cy + oy, 0); floorCol[(cy + oy) * N + cx + ox] = isM ? 0x1a2426 : 0x7a2b22; floorHard[(cy + oy) * N + cx + ox] = isM ? 2 : 0; } };
+    const carve = (cx, cy) => { for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) if (at(cx + ox, cy + oy) === 1) { set(cx + ox, cy + oy, 0); floorCol[(cy + oy) * N + cx + ox] = isM ? 0x1a2426 : 0xbba68c; floorHard[(cy + oy) * N + cx + ox] = 2; } };
     if (horizFirst) { while (x !== tx) { carve(x, y); x += Math.sign(tx - x); } while (y !== ty) { carve(x, y); y += Math.sign(ty - y); } }
     else { while (y !== ty) { carve(x, y); y += Math.sign(ty - y); } while (x !== tx) { carve(x, y); x += Math.sign(tx - x); } }
     carve(x, y);
   };
+  corridor(rooms[0],{cx:22,cy:20});
   const order = [...rooms].sort((a, b) => (a.cx + a.cy * 0.7) - (b.cx + b.cy * 0.7));
   for (let i = 1; i < order.length; i++) corridor(order[i - 1], order[i]);
   for (let k = 0; k < 3; k++) { const a = rooms[ri(0, rooms.length - 1)], b = rooms[ri(0, rooms.length - 1)]; if (a !== b) corridor(a, b); }
 
   // --- 房间类型 ---
-  const bySize = [...rooms].sort((a, b) => b.w * b.h - a.w * a.h);
+  const bySize = [...rooms];
   bySize[0].type = isM ? 'dome' : 'lobby';
   const pool = isM ? ['server', 'bridge', 'lab', 'gallery', 'office', 'security', 'vault'] : ['suite', 'bar', 'kitchen', 'gallery', 'office', 'security', 'clinic', 'vault'];
   const rest = bySize.slice(1);
@@ -104,10 +111,32 @@ export function generate(seed, theme = 'solstice') {
   const PROP = isM
     ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'holo', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'coolpod', 'holo', 'locker'], gallery: ['plinth', 'plinth', 'bench', 'holo'], office: ['desk', 'serverbank', 'robotarm'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
     : { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
+  const place = (x,y,kind,face=0,tall=false) => {
+    if (at(x,y)!==0) return;
+    set(x,y,tall?2:3); props.push({x,y,kind,face,tall});
+  };
   for (const r of rooms) {
     const edge = freeEdge(r);
     const nC = Math.min(CONT[r.type].length, 1 + Math.floor(r.w * r.h / 22));
     for (let i = 0; i < nC; i++) { const c = take(edge); if (!c) break; set(c.x, c.y, 3); containers.push({ x: c.x, y: c.y, face: c.face, kind: CONT[r.type][i % CONT[r.type].length], room: r.id }); }
+    const cx=Math.floor(r.cx);
+    if (r.type==='lobby') {
+      // 两侧座席留出中央通道，边缘保留横向通路
+      place(cx,r.y+1,'rostrum');
+      for(const s of [-1,1]){
+        const side=cx+s*Math.floor((r.w-2)/2);
+        for(const row of [1,5,9,12]) place(side,r.y+row,'column',0,true);
+        for(let j=4;j<r.h-2;j++){
+          place(cx+s,r.y+j,'velvet');
+          if(Math.abs(side-cx)>2) place(cx+s*2,r.y+j,'velvet');
+        }
+        for(const j of [3,7,11]) place(side,r.y+j,'antique',s<0?3:1);
+      }
+      continue;
+    }
+    if(['vault','office','suite'].includes(r.type)){
+      const c=take(edge); if(c) place(c.x,c.y,'strongbox',c.face,true);
+    }
     const nP = Math.floor(r.w * r.h / 16);
     for (let i = 0; i < nP; i++) {
       const kind = PROP[r.type][ri(0, PROP[r.type].length - 1)];
@@ -123,16 +152,31 @@ export function generate(seed, theme = 'solstice') {
       set(c.x, c.y, tall ? 2 : 3); props.push({ x: c.x, y: c.y, face: c.face, kind, tall });
     }
   }
+  if(!isM){
+    const bars=[];
+    for(let y=2;y<N-2;y++) for(let x=2;x<N-2;x++){
+      if(at(x,y)||rooms.some(r=>x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h)) continue;
+      const alongZ=at(x-1,y)===1, alongX=at(x,y-1)===1;
+      if(alongZ===alongX||bars.some(b=>Math.hypot(b.x-x,b.y-y)<7)) continue;
+      // 路障只占双格通道的一侧
+      const clear=[-1,0,1].every(i=>[0,1].every(j=>at(x+(alongZ?j:i),y+(alongZ?i:j))===0));
+      if(clear){place(x,y,'barrier',alongZ?0:1);bars.push({x,y});}
+    }
+  }
   // 连通性保护：如果家具堵死了路，拆掉
   fixConnectivity(g, props, containers, at);
 
   // --- 撤离点：选离外墙近、彼此远的几个地面格 ---
   const EX_NAMES = isM
     ? ['东侧磁悬浮梯', '冷却塔竖井', '顶层无人机坪', '地下光纤通道', '玻璃天桥索降点']
-    : ['西侧消防梯', '货运电梯', '屋顶直升机坪', '后厨垃圾通道', '观景台绳降点'];
+    : ['飞艇泊位一','飞艇泊位二','飞艇泊位三','飞艇泊位四'];
   const floorCells = []; for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (at(x, y) === 0) floorCells.push({ x, y });
   const edgeScore = c => Math.min(c.x, c.y, N - 1 - c.x, N - 1 - c.y);
-  const cand = floorCells.filter(c => edgeScore(c) < 7 && at(c.x + 1, c.y) === 0 && at(c.x, c.y + 1) === 0 && at(c.x + 1, c.y + 1) === 0);
+  let cand = floorCells.filter(c => edgeScore(c) < 7 && at(c.x + 1, c.y) === 0 && at(c.x, c.y + 1) === 0 && at(c.x + 1, c.y + 1) === 0);
+  const outer=cand.filter(c=>c.x+1<bySize[0].x||c.y+1<bySize[0].y||c.x>=bySize[0].x+bySize[0].w||c.y>=bySize[0].y+bySize[0].h);
+  if(outer.length>=12)cand=outer;
+  const rim=cand.filter(c=>c.x<=2||c.y<=2||c.x>=N-4||c.y>=N-4);
+  if(!isM&&rim.length>=8) cand=rim;
   const extracts = [];
   for (let k = 0; k < 4 && cand.length; k++) {
     let best = null, bs = -1;
@@ -144,6 +188,9 @@ export function generate(seed, theme = 'solstice') {
   for (const e of offs) e.active = false;
 
   // --- 出生点：离开放撤离点尽量远 ---
+  if(!isM) for(const e of extracts) if(e.active) for(let y=e.y-2;y<e.y+2;y++) for(let x=e.x-2;x<e.x+2;x++){
+    floorCol[y*N+x]=0xffeed2;floorHard[y*N+x]=2;
+  }
   const act = extracts.filter(e => e.active);
   let spawn = null, sb = -1;
   for (let t = 0; t < 200; t++) { const c = floorCells[ri(0, floorCells.length - 1)]; let s = 99; for (const e of act) s = Math.min(s, Math.hypot(e.x - c.x, e.y - c.y)); if (s > sb && at(c.x, c.y) === 0) { sb = s; spawn = c; } }

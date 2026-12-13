@@ -55,7 +55,7 @@ export class Viewmodel {
     this.rest = {}; for (const [k, p] of Object.entries(g.parts)) this.rest[k] = p.position.clone();
     const mz = -g.meta.muzzleU - 0.03;
     this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd38a })); this.flash.position.set(0, 0, mz); this.flash.visible = false;
-    this.light = new THREE.PointLight(0xffb060, 0, 3, 1.5); this.light.position.set(0, 0.02, mz);
+    this.light = new THREE.DirectionalLight(0xffb060, 0); this.light.position.set(0, 0.02, mz);
     this.root.add(this.flash, this.light);
     this.drawT = 0; this.cycT = 1; this.pumpT = 1;
     // 画中画瞄准镜：后镜片换成实时渲染的镜内画面
@@ -94,7 +94,7 @@ export class Viewmodel {
     this.sp.ry.v += (Math.random() - 0.5) * 0.5 * k; this.sp.rz.v += (Math.random() - 0.5) * 0.9 * k;
     this.sp.py.v += 0.08 * k;
     this.cycT = 0; if (this.gun && this.gun.parts.pump) this.pumpT = -0.25;
-    this.flashT = 0.045; if (this.flash) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(0.8 + Math.random() * 0.6); this.light.intensity = 3; }
+    this.flashT = 0.045; if (this.flash) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(0.8 + Math.random() * 0.6); this.light.intensity = 1.5; }
   }
 
   // s：{ adsK, moving, sprinting, crouch, bob, mdx, mdy, reloadP（0~1 或 null）, reloadEmpty, healing, empty }

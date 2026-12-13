@@ -46,7 +46,7 @@ initInput(canvas);
 function buildMenuBackdrop() {
   const map = generate(20261213);
   const o = buildScene(map, renderer);
-  lightPool(o.scene, o.anchors, 6).update(N * CELL / 2, N * CELL / 2);
+  lightPool(o.scene, o.anchors, 4).update(N * CELL / 2, N * CELL / 2);
   const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
   app.menu = { scene: o.scene, cam, map, t: 0, refl: o.refl }; resize();
 }

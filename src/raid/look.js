@@ -204,6 +204,11 @@ vec4 layer(vec3 ro, vec3 rd, float D, float W, float hmin, float hmax, float sd,
   vec3 p = ro + rd * t;
   float u = dot(p, vT) + sd * 997.0, id = floor(u / W), fu = fract(u / W);
   float top = mix(hmin, hmax, pow(max(h1(id + sd), 0.0), 1.7));
+  if(uRain<.5){
+    float side=abs(fu-.56);
+    top-=floor(side*8.)*W*.18;
+    if(side<.025) top+=W*.24;
+  }
   float gap = 0.06 + 0.16 * h1(id * 3.1 + sd);
   vec2 g = vec2((fu - gap) / (1.0 - gap) * W / 3.2, p.y / 3.6), gi = floor(g), gf = fract(g);
   vec2 fw = fwidth(g); float aa = clamp(1.6 - max(fw.x, fw.y) * 2.2, 0.0, 1.0);   // 远处窗格小于像素时改成平均亮度，避免噪点
@@ -217,6 +222,7 @@ vec4 layer(vec3 ro, vec3 rd, float D, float W, float hmin, float hmax, float sd,
   float crown = smoothstep(0.9, 0.0, abs(p.y - top + 1.2)) * step(0.5, h1(id * 9.7 + sd));
   c += uAcc * crown * 0.8;
   float cov = step(gap, fu) * step(p.y, top);
+  if(uRain<.5) cov*=smoothstep(.12,.28,abs(dot(rd,vT)+.32));
   c = mix(c, uHaze, 1.0 - exp(-t * fogK));
   return vec4(c, cov);
 }
@@ -240,6 +246,10 @@ void main() {
     rd = normalize(rd + (vT * off.x + vec3(0.0, off.y, 0.0)) * 0.8);
   }
   vec3 c = sky(rd);
+  if(uRain<.5){
+    float wave=sin(rd.y*740.+sin(dot(rd,vT)*62.)+uTime*.68);
+    c=mix(c,vec3(.69,.31,.14)+vec3(1.,.53,.22)*(.46+.13*wave),1.-smoothstep(-.075,-.04,rd.y));
+  }
   vec4 L;
   L = layer(vW, rd, 620.0, 64.0, -40.0, 210.0, 3.0, 0.0011 * uFogK); c = mix(c, L.rgb, L.a);
   L = layer(vW, rd, 240.0, 42.0, -110.0, 95.0, 1.0, 0.0022 * uFogK); c = mix(c, L.rgb, L.a);
@@ -266,6 +276,16 @@ void main() {
       } }
   }
   L = layer(vW, rd, 90.0, 30.0, -160.0, 15.0, 2.0, 0.004 * uFogK); c = mix(c, L.rgb, L.a);
+  if(uRain<.5){
+    vec2 p=vec2(dot(rd,vT),rd.y)/max(.15,dot(rd,-vN));
+    p.x=mod(p.x-uTime*.012+1.,2.)-1.;
+    p.y-=.113;
+    float d=length(p/vec2(.132,.033));
+    float hull=1.-smoothstep(.97,1.04,d);
+    float fins=step(abs(p.x+.112),.018)*step(abs(p.y),.04);
+    float cabin=step(abs(p.x-.015),.042)*step(abs(p.y+.032),.008);
+    c=mix(c,vec3(.57,.48,.42)*(.91+p.y*9.+.06*cos(p.x*190.)),max(hull,max(fins,cabin))*.92);
+  }
   if (uRain > 0.5) {
     // 远处的雨丝
     vec2 q = vec2(uv.x * 140.0 + uv.y * 4.0, uv.y * 7.0 + uTime * 5.5);

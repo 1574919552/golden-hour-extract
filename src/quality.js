@@ -1,6 +1,6 @@
 // 画质档位（不是平衡性数值）。lights：同时生效的灯光数量（离玩家最近的几盏，远处的灯只保留发光外观）
 export const QUALITY = {
-  high: { name: '高', lights: 4, samples: 0, bloom: true, scale: 1, maxDpr: 1.2, refl: 0.45, ssao: true },
+  high: { name: '高', lights: 3, samples: 0, bloom: true, scale: 1, maxDpr: 1.2, refl: 0.45, ssao: true },
   mid: { name: '中', lights: 3, samples: 0, bloom: true, scale: 1, maxDpr: 1.0, refl: 0.35, ssao: false },
   low: { name: '低', lights: 2, samples: 0, bloom: false, scale: 0.85, maxDpr: 1.0, refl: 0, ssao: false },
 };

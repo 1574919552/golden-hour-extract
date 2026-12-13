@@ -359,6 +359,16 @@ export function propMats() {
     c.stroke();
   }), 1, true);
   PM = {
+    onyx: box(S({roughness:.27, map:wrapTex(cv(512,512,c=>{
+      c.fillStyle='#191719';c.fillRect(0,0,512,512);
+      for(let j=0;j<44;j++){
+        c.strokeStyle=j%5?'#413734':'#bb9157'; c.lineWidth=j%5?2:.9;
+        let y=R()*900-180;c.beginPath();
+        for(let x=0;x<=512;x+=8){c.lineTo(x,y);y+=R()*14-10;}
+        c.stroke();
+      }
+      grain(c,512,512,9);
+    }),1,true)})),
     wood: mWood, oak: mOak, dark: box(S({ map: mWood.map, color: 0x6a5a52, roughness: 0.45, normalMap: nFine, normalScale: new V2(0.2, 0.2) })),
     leather: box(S({ color: 0x5b2d1b, roughness: 0.55, roughnessMap: rFine, normalMap: nFine, normalScale: new V2(0.6, 0.6) })),
     fabric: fab(0x6e1f26), teal: fab(0x1e4a4d), cream: fab(0xe2d6be), cloth: fab(0xf1ece2),
@@ -430,6 +440,64 @@ function sciMats() {
   return SCI;
 }
 export const PROPS = {
+  column(g,M){
+    PROPS.pillar(g,M,'solstice');
+    add(g,B(1.14,5.6,1.14),M.onyx,0,6.2);
+    for(const y of [4.1,7.88,8.05,8.28,8.6]){
+      const w=1.2+Math.max(0,y-7.9);
+      add(g,B(w,.12,w),M.brass,0,y);
+    }
+    for(let i=0;i<4;i++){
+      const side=sub(g,0,0,i*Math.PI/2);
+      for(const s of [-1,1]){
+        for(const x of [.46,.53])add(side,B(.027,4.7,.04),M.brass,x*s,5.61,.58);
+        for(const y of [4.7,4.84,7.2,7.34])add(side,B(.74,.055,.04),M.brass,s*.24,y,.58,0,0,s*.86);
+      }
+    }
+  },
+  velvet(g,M){
+    for(const x of [-.61,0,.61]){
+      add(g,B(.55,.12,.49),M.fabric,x,.47);
+      add(g,B(.52,.56,.09),M.fabric,x,.77,.23,-.09);
+      add(g,Cy(.26,.09,12),M.fabric,x,1.04,.255,Math.PI/2,0,0,1,1,.48);
+      for(const s of [-1,1]) for(const t of [-1,1])
+        add(g,B(.042,.44,.042),M.wood,x+s*.212,.22,t*.2);
+      add(g,B(.53,.02,.51),M.brass,x,.405);
+    }
+  },
+  rostrum(g,M){
+    add(g,B(1.95,.16,1.8),M.wood,0,.08);
+    for(const [w,y,h] of [[.88,.21,.1],[.56,.68,.86],[.92,1.14,.085]])
+      add(g,B(w,h,w*.66),M.brass,0,y);
+    add(g,B(.48,.78,.39),M.onyx,0,.68);
+    for(let i=-5;i<=5;i++)add(g,B(.012,.33,.02),M.brass,.18*Math.sin(i*.26),.64+.18*Math.cos(i*.26),.21,0,0,-i*.26);
+  },
+  antique(g,M){
+    add(g,B(1.25,.78,.72),M.onyx,0,.39);
+    add(g,B(.32,.09,.024),M.brass,0,.63,.37);
+    add(g,B(1.2,.95,.68),M.glass,0,1.28);
+    for(const y of [.8,1.76])add(g,B(1.27,.045,.73),M.brass,0,y);
+    add(g,B(.95,.025,.45),M.shade,0,1.72);
+    for(const x of [-.6,.6])for(const z of [-.34,.34])add(g,B(.018,.96,.018),M.brass,x,1.28,z);
+    add(g,Lt([[.12,0],[.09,.06],[.16,.22],[.14,.32],[.052,.41],[.08,.53]],16),M.white,-.32,.82);
+    for(const y of [.89,1])add(g,B(.32,.09,.22),y<1?M.red:M.brass,.25,y,.1);
+    add(g,Cy(.047,.69,10),M.cream,.14,.88,-.17,0,0,Math.PI/2);
+  },
+  barrier(g,M){
+    for(const x of [-.59,.59])for(const s of [-1,1]) add(g,B(.09,1.07,.08),M.oak,x,.5,s*.16,s*-.34);
+    add(g,B(1.88,.24,.1),M.oak,0,.87);
+    for(const s of [-1,1])for(let i=-4;i<=4;i++)add(g,B(.093,.235,.011),i%2?M.cream:M.dark,i*.2,.87,s*.054,0,0,-.37);
+    add(g,B(1.42,.09,.06),M.wood,0,.39);
+  },
+  strongbox(g,M){
+    add(g,B(1.34,1.64,.85),M.dark,0,.82,-.4);
+    add(g,B(1.22,1.52,.09),M.brass,0,.82,.055);
+    add(g,B(1.13,1.43,.06),M.onyx,0,.82,.12);
+    add(g,new THREE.TorusGeometry(.24,.025,6,20),M.brass,0,.82,.24);
+    for(let i=0;i<3;i++) add(g,B(.5,.025,.03),M.brass,0,.82,.24,0,0,i*Math.PI/3);
+    add(g,Cy(.025,.3),M.brass,.36,1.79,-.4);
+    add(g,Cy(.2,.2,8,.12),M.shade,.36,1.96,-.4);
+  },
   bed: (g, M) => {
     add(g, RB(1.85, 0.3, 2.0, 0.03), M.wood, 0, 0.15, 0.02);
     add(g, RB(1.74, 0.24, 1.9, 0.07), M.cloth, 0, 0.42, 0.02);
@@ -473,12 +541,18 @@ export const PROPS = {
       }
       return;
     }
-    add(g, RB(1.52, 0.14, 1.52, 0.025), M.dark, 0, 0.07, 0);
-    add(g, RB(1.42, 0.22, 1.42, 0.02), M.brass, 0, 0.24, 0);
-    add(g, B(1.22, WALL_H - 0.56, 1.22), M.wood, 0, WALL_H / 2, 0);
-    add(g, RB(1.42, 0.22, 1.42, 0.02), M.brass, 0, WALL_H - 0.22, 0);
-    add(g, RB(1.5, 0.12, 1.5, 0.02), M.dark, 0, WALL_H - 0.06, 0);
-    for (const y of [0.38, 1.15, WALL_H - 0.36]) add(g, B(1.27, 0.032, 1.27), M.brass, 0, y, 0);
+    add(g,B(1.14,WALL_H,1.14),M.onyx,0,WALL_H/2);
+    for(const y of [.06,.17,.27,1.38,3.12,3.23,3.34]){
+      const w=1.21+Math.max(0,.29-Math.min(y,WALL_H-y));
+      add(g,B(w,.085,w),M.brass,0,y);
+    }
+    for(let j=0;j<4;j++){
+      const side=sub(g,0,0,j*Math.PI/2);
+      for(const s of [-1,1]){
+        add(side,B(.027,3,.03),M.brass,s*.51,1.7,.58);
+        for(const y of [.75,.84,2.52,2.61])add(side,B(.69,.045,.04),M.brass,s*.245,y,.58,0,0,-s*.77);
+      }
+    }
   },
   shelf: (g, M) => {
     for (const s of [-1, 1]) add(g, B(0.06, 2.3, 0.46), M.wood, s * 0.9, 1.15, -0.74);
@@ -601,6 +675,54 @@ export const PROPS = {
 };
 
 // ---------- 天花板吊顶灯带、筒灯、吊灯、壁灯 ----------
+function grandHall(root,M,r){
+  const g=sub(root,r.cx*CELL,r.cy*CELL,0), a=r.w*CELL/2,b=r.h*CELL/2,H=r.ceiling;
+  const neo=r.type==='dome', trim=neo?M.darkMetal:M.brass, panel=neo?M.black:M.wood, light=neo?M.cyanLed:M.led;
+  const fill=H-WALL_H;
+  add(g,B(a*2,fill,.14),panel,0,H-fill/2,b-.07);
+  for(const s of [-1,1]){
+    add(g,B(.15,fill,b*2),panel,s*(a-.075),H-fill/2);
+    for(let z=-b+1;z<b;z+=2){
+      add(g,B(.12,fill-.36,1.86),neo?M.darkMetal:M.onyx,s*(a-.18),H-fill/2,z);
+      add(g,B(.13,fill-.55,.036),trim,s*(a-.25),H-fill/2,z+.86);
+    }
+    for(const y of [3.47,3.68,H-.78]){
+      add(g,B(.62,.16,b*2),trim,s*(a-.31),y);
+      add(g,B(.05,.035,b*2),light,s*(a-.63),y);
+    }
+  }
+  // 窗楣和门厅的阶梯铜线
+  add(g,B(2*a,.62,.34),panel,0,H-.3,-b+.17);
+  for(let x=-a;x<=a;x+=2) add(g,B(.11,H,.16),trim,x,H/2,-b+.1);
+  for(let i=0;i<3;i++)for(const s of [-1,1]){
+    const t=.52+i*.38,y=H-.72+i*.24;
+    add(g,B(.42,.27,2*(b-t)),panel,s*(a-t),y);
+    add(g,B(2*(a-t),.27,.42),panel,0,y,s*(b-t));
+    add(g,B(.07,.08,2*(b-t)),light,s*(a-t),y-.15);
+    add(g,B(2*(a-t),.08,.07),light,0,y-.15,s*(b-t));
+  }
+  if(neo)return;
+  for(const s of [-1,1]){
+    for(let i=0;i<10;i++)add(g,Cy(.26,H-.5,8,.35),M.fabric,s*(a-.36-i*.29),H/2,-b+.55+Math.sin(i)*.12);
+    for(let j=0;j<5;j++){
+      const x=s*(4.4-j*.37);
+      add(g,B(.08,1.12,.09),trim,x,H-1.1-j*.25,-b+.26);
+      add(g,B(.82,.08,.09),trim,x,H-1.62-j*.25,-b+.26);
+    }
+  }
+  add(g,B(5.6,.24,1.6),M.onyx,0,.12,-b+1);
+  add(g,B(5.6,.04,1.62),trim,0,.23,-b+1);
+  for(const z of [-8,0,8]){
+    add(g,Cy(.055,3,8),trim,0,H-1.5,z);
+    for(let j=0;j<5;j++){
+      const rad=1.48-j*.28,y=H-2.5-j*.35;
+      add(g,Cy(rad,.36,8),M.shade,0,y,z);
+      add(g,Cy(rad+.04,.07,8),trim,0,y+.17,z);
+      for(let k=0;k<8;k++)add(g,B(.065,.4,.065),trim,rad*Math.sin(k*Math.PI/4),y,z+rad*Math.cos(k*Math.PI/4));
+    }
+  }
+}
+
 export function decorate(scene, map, wallCells, isFloor) {
   const M = propMats(), root = new THREE.Group(), isM = map.theme === 'matrix';
   const ledMat = isM ? M.darkMetal : M.led;
@@ -609,6 +731,17 @@ export function decorate(scene, map, wallCells, isFloor) {
   for (const r of map.rooms) {
     const x0 = r.x * CELL, x1 = (r.x + r.w) * CELL, z0 = r.y * CELL, z1 = (r.y + r.h) * CELL, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
     if (w < 5 || d < 5) continue;
+    if(r.ceiling){
+      grandHall(root,M,r);
+      continue;
+    }
+    if(!isM) for(const t of [.65,.78]){
+      for(const s of [-1,1]){
+        const mat=t===.65?M.brass:M.led, h=yS+(t-.55)*1.25;
+        add(root,B(w-2*t,.065,.09),mat,cx,h,cz+s*(d/2-t));
+        add(root,B(.09,.065,d-2*t),mat,cx+s*(w/2-t),h,cz);
+      }
+    }
     // 四周吊顶（降低一截），内沿一圈发光灯带；大房间加中间分格藻井梁与灯带
     for (const [px, pz, sx, sz] of [[cx, z0 + wd / 2, w, wd], [cx, z1 - wd / 2, w, wd], [x0 + wd / 2, cz, wd, d - 2 * wd], [x1 - wd / 2, cz, wd, d - 2 * wd]]) add(root, B(sx, drop, sz), plaster, px, WALL_H - drop / 2, pz);
     for (const [px, pz, sx, sz] of [[cx, z0 + wd, w - 2 * wd, 0.03], [cx, z1 - wd, w - 2 * wd, 0.03], [x0 + wd, cz, 0.03, d - 2 * wd], [x1 - wd, cz, 0.03, d - 2 * wd]]) add(root, B(sx, 0.03, sz), ledMat, px, yS + 0.02, pz);
@@ -628,8 +761,11 @@ export function decorate(scene, map, wallCells, isFloor) {
       for (let i = 0; i < n; i++) {
         const x = x0 + w * (i + 0.5) / n, y = 2.35;
         add(root, Cy(0.006, WALL_H - y, 4), M.black, x, (WALL_H + y) / 2, cz);
-        add(root, Lt([[0.012, 0.3], [0.08, 0.27], [0.2, 0.15], [0.29, 0], [0.28, -0.01], [0.19, 0.13], [0.07, 0.25], [0.01, 0.28]], 24), M.brass, x, y - 0.3 + 0.01, cz);
-        add(root, new THREE.SphereGeometry(0.07, 10, 8), M.bulb, x, y - 0.27, cz);
+        for(const [rad,h] of [[.35,0],[.255,-.12],[.15,-.24]]){
+          add(root,Cy(rad,.12,8),M.shade,x,y+h,cz);
+          add(root,Cy(rad+.012,.035,8),M.brass,x,y+h+.055,cz);
+          for(let j=0;j<8;j++)add(root,B(.018,.13,.018),M.brass,x+rad*Math.sin(j*Math.PI/4),y+h,cz+rad*Math.cos(j*Math.PI/4));
+        }
       }
     } else for (let x = x0 + 2; x < x1 - 1; x += 3) for (let z = z0 + 2; z < z1 - 1; z += 3) dl.push([x, WALL_H, z]);
   }
@@ -657,6 +793,28 @@ export function decorate(scene, map, wallCells, isFloor) {
       const s = sub(root, px, pz, ry), ox = CELL / 2 - 0.02;
       add(s, B(0.14, WALL_H - 0.1, ext ? 0.1 : 0.05), M.darkMetal, ox, WALL_H / 2, ext ? 0.04 : 0.02);
       add(s, B(0.028, WALL_H - 0.5, 0.03), M.cyanLed, ox, WALL_H / 2, ext ? 0.1 : 0.05);
+    }
+    if(!isM){
+      const f=sub(root,px,pz,ry);
+      if(ext){
+        for(const s of [-1,1])for(let i=0;i<3;i++){
+          const a=.96-i*.15,h=2.55+i*.15;
+          add(f,B(.025,.18,.035),M.brass,s*a,h,.048);
+          add(f,B(.18,.025,.035),M.brass,s*(a-.075),h+.075,.048);
+        }
+      } else {
+        const room=map.rooms.find(r=>x+dx>=r.x&&x+dx<r.x+r.w&&y+dy>=r.y&&y+dy<r.y+r.h);
+        const quiet=['vault','office','suite'].includes(room?.type);
+        add(f,B(1.99,2.02,.012),quiet?M.onyx:M.wood,0,2.04,.007);
+        for(const s of [-1,1]){
+          add(f,B(.015,1.82,.012),M.brass,s*.86,2.04,.017);
+          add(f,B(1.74,.015,.012),M.brass,0,2.04+s*.9,.017);
+        }
+        if((x+y)%3===0)for(let j=-5;j<=5;j++){
+          const t=j*.24;
+          add(f,B(.014,.57,.012),M.brass,.37*Math.sin(t),1.18+.37*Math.cos(t),.018,0,0,-t);
+        }
+      }
     }
     if (ext) continue;
     // 墙脚和墙腰的立体线脚：酒店是木踢脚 + 黄铜压条 + 木腰线；矩阵图是贴墙走的两根线管和卡箍
@@ -713,7 +871,7 @@ export function decorate(scene, map, wallCells, isFloor) {
     washMats.forEach((m, i) => wm.setMatrixAt(i, m));
     scene.add(wm);
   }
-  if (isM) sciDecor(scene, root, map, M); else hotelDecor(scene, map, M);
+  if (isM) sciDecor(scene, root, map, M); else hotelDecor(scene, map, M, root);
   if (isM) floorVents(scene, map, M);
   bakeWorld(root, scene);
 }
@@ -740,7 +898,31 @@ function wallScreen() {
 }
 
 // ---------- 至日酒店：房间地毯、走廊长条地毯 ----------
-function hotelDecor(scene, map, M) {
+function hotelDecor(scene, map, M, root) {
+  for(const e of map.extracts) if(e.active){
+    const distances=[N-e.y,e.x,e.y,N-e.x];
+    const dock=sub(root,e.x*CELL,e.y*CELL,-distances.indexOf(Math.min(...distances))*Math.PI/2);
+    // 中间留空供玩家进出，两侧用阶梯钢架和琥珀信标标识
+    for(const s of [-1,1]){
+      const x=s*1.72;
+      for(const [w,h,y,m] of [[.45,.32,.16,M.onyx],[.34,.1,.36,M.brass],[.18,.85,.82,M.darkMetal],[.16,.35,1.42,M.candle],[.23,.06,1.62,M.brass]])
+        add(dock,Cy(w/2,h,8),m,x,y,1.72);
+      for(const y of [.22,.88]) add(dock,B(.8,.035,.04),M.brass,s*1.3,y,1.72);
+      for(let j=0;j<4;j++)add(dock,B(.026,.69,.035),M.brass,s*(.99+.19*j),.55,1.72,0,0,(j%2?1:-1)*.28);
+    }
+    const mast=sub(dock,-1.69,1.7,0);
+    for(const [w,h,y] of [[.52,.42,.21],[.34,1.64,1.22],[.72,.14,2.1],[.21,.84,2.58]]){
+      add(mast,B(w,h,w),M.darkMetal,0,y);
+      add(mast,B(w+.04,.05,w+.04),M.brass,0,y+h/2);
+      for(const s of [-1,1]) for(let i=0;i<4;i++)add(mast,Cy(.022,.035,6),M.brass,s*w*.37,y+h*(i-1.5)/4,-w/2,Math.PI/2);
+    }
+    for(let i=0;i<9;i++)add(dock,B(.17,.05,.4),M.steel,-1.39+i*.16,2.13+i*.057,1.66);
+    const ship=sub(dock,.57,1.54,0);
+    add(ship,new THREE.SphereGeometry(1,24,12),M.steel,0,2.88,0,0,0,0,1.31,.39,.39);
+    for(let j=-3;j<=3;j++)add(ship,new THREE.TorusGeometry(.39*Math.sqrt(1-(j*.28)**2),.01,4,20),M.darkMetal,j*.367,2.88,0,0,Math.PI/2);
+    add(ship,B(.49,.16,.22),M.brass,0,2.47);
+    add(ship,B(.34,.52,.06),M.steel,1.1,2.93,0,0,0,-.35);
+  }
   const inRoom = (x, y) => map.rooms.find(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
   const rugTex = wrapTex(cv(512, 512, (c, w, h) => {
     c.fillStyle = '#5a1418'; c.fillRect(0, 0, w, h);
@@ -768,6 +950,13 @@ function hotelDecor(scene, map, M) {
   const rugM = mat(rugTex), runM = mat(runTex);
   for (const r of map.rooms) {
     if (!['lobby', 'gallery', 'bar', 'vault'].includes(r.type) || r.w < 3 || r.h < 3) continue;
+    if(r.type==='lobby'){
+      const runner=runM.clone(); runner.map=runTex.clone();
+      runner.map.repeat.y=Math.max(1,Math.round(r.h/2));runner.map.needsUpdate=true;
+      const carpet=new THREE.Mesh(new THREE.PlaneGeometry(2.5,r.h*CELL-1),runner);
+      carpet.rotation.x=-Math.PI/2;carpet.position.set(Math.floor(r.cx)*CELL+1,.007,r.cy*CELL);
+      scene.add(carpet);regHide(carpet);continue;
+    }
     // 大房间按约 11 米一块铺几张地毯，形成几个会客区
     const W = r.w * CELL, D = r.h * CELL, nx = Math.max(1, Math.round(W / 11)), nz = Math.max(1, Math.round(D / 11));
     const w = Math.min(W / nx - 2.4, 7.5), d = Math.min(D / nz - 2.4, 6);
@@ -780,11 +969,14 @@ function hotelDecor(scene, map, M) {
   const ms = [], o = new THREE.Object3D();
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
     if (map.at(x, y) === 1 || inRoom(x, y)) continue;
-    const ox = map.at(x - 1, y) !== 1 && map.at(x + 1, y) !== 1, oz = map.at(x, y - 1) !== 1 && map.at(x, y + 1) !== 1;
-    if (ox === oz) continue;
-    o.position.set((x + 0.5) * CELL, 0.005, (y + 0.5) * CELL); o.rotation.set(-Math.PI / 2, 0, ox ? Math.PI / 2 : 0); o.updateMatrix(); ms.push(o.matrix.clone());
+    const wall=(i,j)=>map.at(i,j)===1;
+    const zRun=wall(x-1,y)&&wall(x+2,y)&&!wall(x+1,y);
+    const xRun=wall(x,y-1)&&wall(x,y+2)&&!wall(x,y+1);
+    if(zRun===xRun)continue;
+    o.position.set((x+(zRun?1:.5))*CELL,.005,(y+(xRun?1:.5))*CELL);
+    o.rotation.set(-Math.PI/2,0,xRun?Math.PI/2:0);o.updateMatrix();ms.push(o.matrix.clone());
   }
-  if (ms.length) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, CELL), runM, ms.length); ms.forEach((m, i) => im.setMatrixAt(i, m)); scene.add(im); regHide(im); }
+  if (ms.length) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.84, CELL), runM, ms.length); ms.forEach((m, i) => im.setMatrixAt(i, m)); scene.add(im); regHide(im); }
 }
 
 // ---------- 矩阵图：地面散热格栅（下面透出青光） ----------

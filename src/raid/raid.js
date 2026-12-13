@@ -291,11 +291,26 @@ export class Raid {
     if (anyHit) this.hud.hitmark(anyHit);
   }
 
+  barrierDistance(o,d,maxD){
+    let best=maxD;
+    for(const b of this.map.barriers){
+      const t=rayBox(o.x,o.y,o.z,d.x,d.y,d.z,b.x0,0,b.z0,b.x1,b.y1,b.z1);
+      if(t>=0&&t<best)best=t;
+    }
+    return best;
+  }
   trace(o, d, maxD) {
     let t = maxD;
     const hl = Math.hypot(d.x, d.z);
     if (hl > 1e-4) t = Math.min(t, rayGrid(this.map, o.x, o.z, d.x / hl, d.z / hl, maxD * hl) / hl);
-    if (d.y < 0) t = Math.min(t, o.y / -d.y); else if (d.y > 0) t = Math.min(t, (WALL_H - o.y) / d.y);
+    if (d.y < 0) t = Math.min(t, o.y / -d.y); else if(d.y>0){
+      const hall=this.map.rooms[0], base=(WALL_H-o.y)/d.y;
+      if(roomAt(this.map,o.x+d.x*base,o.z+d.z*base)===hall){
+        const edge=(coord,dir,start,size)=>Math.abs(dir)<1e-8?Infinity:((start+(dir>0?size:0))*CELL-coord)/dir;
+        t=Math.min(t,(hall.ceiling-o.y)/d.y,edge(o.x,d.x,hall.x,hall.w),edge(o.z,d.z,hall.y,hall.h));
+      }else t=Math.min(t,base);
+    }
+    t=this.barrierDistance(o,d,t);
     let enemy = null, head = false;
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -331,6 +346,9 @@ export class Raid {
     const from = new THREE.Vector3(e.x + Math.sin(e.yaw) * 0.9, 1.4, e.z + Math.cos(e.yaw) * 0.9);
     const to = new THREE.Vector3(P.x, P.eye - 0.3, P.z);
     if (!hit) { to.x += (Math.random() - 0.5) * 2.4; to.y += (Math.random() - 0.4) * 1.2; to.z += (Math.random() - 0.5) * 2.4; }
+    const path=to.clone().sub(from), len=path.length();
+    const stop=this.barrierDistance(from,path.normalize(),len);
+    if(stop<len){hit=false;to.copy(from).addScaledVector(path,stop);}
     this.tracer(from, to, 0xff8855);
     this.flashAt(from, 0.5);
     if (!hit && dist > 4 && Math.random() < 0.55) SFX.whiz(Math.sin(-(Math.atan2(e.x - P.x, e.z - P.z) - P.yaw)) * -0.9);
