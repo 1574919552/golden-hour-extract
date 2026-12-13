@@ -204,6 +204,11 @@ input[type=range] { accent-color: var(--or); width: 100%; }
 #lbar { width: 56rem; height: .3rem; background: rgba(255, 255, 255, .15); margin-top: 3.4rem; position: relative; overflow: hidden; } #lbar b { position: absolute; inset: 0; background: var(--or); transform-origin: left; transform: scaleX(0); transition: transform .2s ease-out; }
 .lrow { display: flex; justify-content: space-between; width: 56rem; margin-top: 1rem; font-size: var(--f1); letter-spacing: .4em; opacity: .7; }
 #ltip { position: absolute; right: 9.6rem; bottom: 9rem; width: 52rem; text-align: right; } #ltip .tk { font-size: var(--f0); letter-spacing: .5em; color: var(--or2); } #ltip p { margin: .8rem 0 0; font-size: var(--f4); line-height: 1.5; opacity: .9; } #ltip p b { color: var(--or2); font-weight: 600; }
+.tip .tmods { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; margin: .5rem 0 .2rem; }
+.tip .tmods span { font-size: var(--f0); padding: .25rem .5rem; border: 1px dashed rgba(255, 255, 255, .22); color: rgba(255, 255, 255, .45); white-space: nowrap; }
+.tip .tmods span.on { border: 1px solid var(--or); color: #fff; background: rgba(255, 138, 42, .14); }
+.tip .tmods i { font-style: normal; color: var(--or2); margin-right: .5rem; opacity: .85; }
+.tip .tv i { font-style: normal; opacity: .6; font-size: var(--f0); }
 </style></head>
 <body>
 <canvas id="c"></canvas>

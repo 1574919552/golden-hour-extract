@@ -8,6 +8,7 @@ const targets = new Map(); // el -> target
 let refresh = () => {}, menuProvider = () => [], toast = () => {}, install = null;
 export function setGridHooks(h) { if (h.refresh) refresh = h.refresh; if (h.menu) menuProvider = h.menu; if (h.toast) toast = h.toast; if (h.install) install = h.install; }
 const KIND_NAME = { muzzle: '枪口', grip: '握把', mag: '弹匣', stock: '枪托' };
+const modVal = it => Object.values(it.mods || {}).reduce((a, m) => a + (m && ITEMS[m.key] ? itemValue(m) : 0), 0);
 export function clearTargets() { targets.clear(); }
 
 const fmt = n => '¥' + Math.round(n).toLocaleString('en-US');
@@ -227,8 +228,9 @@ function showTip(item, el) {
     const rc = Math.round((w.recoil / B.recoil - 1) * 100), ad = Math.round((w.adsTime / B.adsTime - 1) * 100);
     lines = `<div class="tl">伤害 <b>${Math.round(w.dmg)}${w.pellets > 1 ? '×' + w.pellets : ''}</b> · 穿透 <b>${w.pen}</b> 级</div><div class="tl">射速 <b>${w.rpm}</b> RPM · ${w.auto ? '全自动' : '半自动'}</div><div class="tl">弹匣 <b>${item.mag}/${w.mag}</b> · ${am ? am.name : ''}</div>`;
     if (rc || ad) lines += `<div class="tl">后坐 <b>${rc > 0 ? '+' : ''}${rc}%</b> · 开镜 <b>${ad > 0 ? '+' : ''}${ad}%</b></div>`;
-    const ms = Object.values(item.mods || {}).filter(Boolean);
-    if (ms.length) lines += `<div class="tl">配件 ${ms.map(m => `<b>${ITEMS[m.key].short}</b>`).join(' ')}</div>`;
+    // 配件槽位：这把枪能装的每一类都列出来，装了显示名字，没装显示「空」
+    const kinds = Object.keys(KIND_NAME).filter(k => Object.values(ITEMS).some(x => x.type === 'mod' && x.mod.kind === k && x.mod.fits.includes(item.key)));
+    if (kinds.length) lines += `<div class="tmods">${kinds.map(k => { const m = item.mods && item.mods[k]; return `<span class="${m ? 'on' : ''}"><i>${KIND_NAME[k]}</i>${m ? ITEMS[m.key].short : '空'}</span>`; }).join('')}</div>`;
   }
   if (d.type === 'armor') lines = `<div class="tl">防护等级 <b>${d.armor.cls}</b> · ${d.slot === 'helmet' ? '只防头部' : '只防身体'}</div><div class="tl">耐久 <b>${Math.ceil(item.dur)}/${Math.round(item.max || d.armor.dur)}</b>${item.max && item.max < d.armor.dur ? ` <i>（出厂 ${d.armor.dur}）</i>` : ''}</div>`;
   if (d.type === 'backpack') lines = `<div class="tl">容量 <b>${d.grid[0]}×${d.grid[1]}</b></div>`;
@@ -238,7 +240,7 @@ function showTip(item, el) {
   if (d.type === 'med') lines = `<div class="tl">恢复 <b>${d.heal}</b> 生命 · 用时 ${d.time}s</div>`;
   if (d.stack) lines += `<div class="tl">数量 <b>${item.qty}/${d.stack}</b></div>`;
   tip = document.createElement('div'); tip.className = 'tip';
-  tip.innerHTML = `<div class="tk" style="color:${r.color}">${r.name}</div><div class="tn">${d.name}</div>${lines}<div class="tv">价值 <b>${fmt(itemValue(item))}</b></div><div class="th">右键：更多操作 · 拖动中按 R 旋转</div>`;
+  tip.innerHTML = `<div class="tk" style="color:${r.color}">${r.name}</div><div class="tn">${d.name}</div>${lines}<div class="tv">价值 <b>${fmt(itemValue(item))}</b>${modVal(item) ? ` <i>含配件 ${fmt(modVal(item))}</i>` : ''}</div><div class="th">右键：更多操作 · 拖动中按 R 旋转</div>`;
   document.body.appendChild(tip);
   const er = el.getBoundingClientRect(), tr = tip.getBoundingClientRect();
   let x = er.right + 8; if (x + tr.width > innerWidth - 8) x = er.left - tr.width - 8;
