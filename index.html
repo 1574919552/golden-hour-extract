@@ -10,6 +10,14 @@
   --cell: max(30px, 4.6rem); }
 html { font-size: clamp(6.2px, min(100vh / 108, 100vw / 160), 30px); }
 * { box-sizing: border-box; }
+/* 滚动条：细窄橙色，贴合战术界面 */
+::-webkit-scrollbar { width: .7rem; height: .7rem; }
+::-webkit-scrollbar-track { background: rgba(255, 255, 255, .04); border-left: 1px solid var(--line); }
+::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #c8641c, var(--or) 45%, #d9701f); border: .15rem solid transparent; background-clip: padding-box; min-height: 3rem; }
+::-webkit-scrollbar-thumb:hover { background: linear-gradient(90deg, #e07626, var(--or2) 45%, #ec8a30); border: .15rem solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:active { background: var(--or2); }
+::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; background: transparent; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--or) rgba(255, 255, 255, .05); } }
 html, body { margin: 0; height: 100%; background: #050403; overflow: hidden; color: #fff; user-select: none; -webkit-user-select: none; }
 body { font-family: Bahnschrift, 'DIN Alternate', 'Barlow Condensed', 'Roboto Condensed', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', system-ui, sans-serif; letter-spacing: .04em; font-size: var(--f2); }
 canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
