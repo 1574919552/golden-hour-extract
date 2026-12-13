@@ -143,6 +143,9 @@ kbd { font-family: inherit; display: inline-flex; align-items: center; justify-c
 .gp-slots { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-bottom: 1.2rem; }
 .gp-slot.s-primary, .gp-slot.s-primary2 { grid-column: span 2; }
 .gp-sec { margin-bottom: 1.2rem; }
+.gp { display: flex; flex-direction: column; } .gp-a, .gp-b { display: contents; } .gp-secure { order: 9; }
+.lootv .gp { flex-direction: row; gap: 2.4rem; align-items: flex-start; }
+.lootv .gp-a, .lootv .gp-b { display: flex; flex-direction: column; } .lootv .gp-a { width: calc(var(--cell) * 7); } .lootv .gp-b { min-width: calc(var(--cell) * 6); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.4rem 1rem; } .stats div { display: flex; flex-direction: column; } .stats b { font-size: 3rem; font-variant-numeric: tabular-nums; line-height: 1; } .stats span { font-size: var(--f0); letter-spacing: .2em; opacity: .6; margin-top: .3rem; }
 .checks { display: flex; flex-direction: column; gap: .5rem; } .ck { font-size: var(--f2); padding: .7rem 1.2rem; background: rgba(255, 255, 255, .04); border-left: .3rem solid; } .ck.warn { border-color: var(--or2); color: #ffd9a8; } .ck.ok { border-color: var(--good); color: var(--good); }
 .how { margin-top: 2.4rem; } .how p { font-size: var(--f2); line-height: 1.6; opacity: .85; margin: 0 0 .8rem; } .how b { color: var(--or2); font-weight: 600; } .how .keys { line-height: 2.4; font-size: var(--f1); }
@@ -168,7 +171,7 @@ kbd { font-family: inherit; display: inline-flex; align-items: center; justify-c
 
 /* ================= 局内搜刮界面 ================= */
 .lootv { position: absolute; inset: 0; display: flex; gap: 5rem; justify-content: center; padding: 6rem 4.8rem 7rem; }
-.lootv .col.gear { width: calc(var(--cell) * 7 + 2rem); }
+.lootv .col.gear { width: auto; overflow: visible; padding-right: 0; }
 .lootv .col.cont { width: calc(var(--cell) * 8 + 2rem); }
 .lp-bar { height: .4rem; background: rgba(255, 255, 255, .1); margin: -.6rem 0 1.2rem; opacity: 0; } .lp-bar.on { opacity: 1; } .lp-bar i { display: block; height: 100%; background: var(--or); transform-origin: left; }
 .lootv .hint { font-size: var(--f2); opacity: .7; line-height: 1.7; }

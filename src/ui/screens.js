@@ -43,7 +43,10 @@ export class Screens {
 
   // ---------- 装备面板（局外局内共用） ----------
   gearPanel(host, owner) {
-    host.innerHTML = `<div class="gp-slots"></div><div class="gp-sec"><div class="sech">胸挂 <i>只放弹药和药品</i></div><div class="g-rig"></div></div><div class="gp-sec"><div class="sech">口袋</div><div class="g-pockets"></div></div><div class="gp-sec"><div class="sech">背包 <i class="bagv"></i></div><div class="g-bag"></div></div><div class="gp-sec"><div class="sech">安全箱 <i>死亡不掉落</i></div><div class="g-secure"></div></div>`;
+    // 两组：左边装备槽 + 安全箱，右边胸挂/口袋/背包。局内搜刮界面并排两列一屏放下，局外仓库里依旧上下排
+    host.className += ' gp';
+    host.innerHTML = `<div class="gp-a"><div class="gp-slots"></div><div class="gp-sec gp-secure"><div class="sech">安全箱 <i>死亡不掉落</i></div><div class="g-secure"></div></div></div>
+      <div class="gp-b"><div class="gp-sec"><div class="sech">胸挂 <i>只放弹药和药品</i></div><div class="g-rig"></div></div><div class="gp-sec"><div class="sech">口袋</div><div class="g-pockets"></div></div><div class="gp-sec"><div class="sech">背包 <i class="bagv"></i></div><div class="g-bag"></div></div></div>`;
     const sl = $('.gp-slots', host);
     for (const [k, label] of SLOTS) {
       const d = document.createElement('div'); d.className = 'gp-slot s-' + k; sl.appendChild(d);
