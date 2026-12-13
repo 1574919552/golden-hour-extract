@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY, RECOIL_PATTERN, RECOIL_RECOVER, FLINCH, MAPS } from '../data.js';
 import { generate, CELL, N, WALL_H, rayGrid, hasLOS, roomAt } from './map.js';
 import { buildScene, lightPool } from './render.js';
+import { tickLook } from './look.js';
 import { qOf } from '../quality.js';
 import { Viewmodel } from './viewmodel.js';
 import { Particles, Decals, Shells } from './fx.js';
@@ -71,7 +72,7 @@ export class Raid {
   // 同时点亮的灯数（画质档位）；灯少时用天光补一点亮度
   setLights(n) {
     if (this.pool) this.pool.dispose();
-    this.pool = lightPool(this.scene, this.objs.anchors, n); this.objs.hemi.intensity = 1.1 + Math.max(0, 10 - n) * 0.05;
+    this.pool = lightPool(this.scene, this.objs.anchors, n); this.objs.hemi.intensity = this.objs.hemiBase * (1 + Math.max(0, 6 - n) * 0.04); // 灯少时环境光略补一点
     if (this.player) this.pool.update(this.player.x, this.player.z);
   }
   // 某点相对玩家的距离和左右声像
@@ -482,6 +483,7 @@ export class Raid {
       { life: 0.35 + Math.random() * 0.3, s0: 0.04, s1: head ? 0.3 : 0.22, c: [0.42, 0.03, 0.02], a: 0.85, grav: 3, drag: 3 });
   }
   updateEffects(dt) {
+    tickLook(dt);
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const f = this.effects[i]; f.t -= dt;
       if (f.grow) f.m.scale.setScalar(1 + (1 - f.t / f.life) * 2);
@@ -520,7 +522,7 @@ export class Raid {
   teleport(x, z, yaw) { this.player.x = x; this.player.z = z; if (yaw != null) this.player.yaw = yaw; }
 
   dispose() {
-    this.vmx.dispose(); this.puffs.dispose(); this.glow.dispose(); this.decals.dispose(); this.shells.dispose();
+    this.objs.refl.dispose(); this.vmx.dispose(); this.puffs.dispose(); this.glow.dispose(); this.decals.dispose(); this.shells.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
   }
 }

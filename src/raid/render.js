@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex } from './proctex.js';
-import { floorMats, wallMat, ceilMat, cityCube, propMats, PROPS, decorate, bakeWorld } from './decor.js';
+import { floorMats, wallMat, ceilMat, propMats, PROPS, decorate, bakeWorld } from './decor.js';
+import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat } from './look.js';
 
 // ---------- 环境反射：按主题生成并缓存 PMREM 环境贴图 ----------
 const ENV = {};
@@ -14,8 +15,8 @@ export function getEnv(renderer, theme = 'solstice') {
   const room = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 20), bm(isM ? 0x0c1113 : 0x4a3020)); room.position.y = 3; s.add(room);
   const panel = (w, h, c, k, x, y, z, ry = 0, rx = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); s.add(m); };
   if (isM) {
-    for (const x of [-6, -2, 2, 6]) panel(3.4, 4.4, 0x94aeb2, 2.6, x, 3.2, -9.9);
-    panel(18, 1.1, 0xb8ced2, 2.8, 0, 1.2, -9.85);
+    for (const x of [-6, -2, 2, 6]) panel(3.4, 4.4, 0x5e7a80, 1.2, x, 3.2, -9.9);
+    panel(18, 0.25, 0x9cc4c8, 1.6, 0, 1.2, -9.85);
     panel(16, 4.5, 0x283a3d, 1.1, 9.9, 3, 0, -Math.PI / 2);
     for (const z of [-4, 4]) panel(0.35, 6, 0x4de8dc, 2.8, 9.85, 3, z, -Math.PI / 2);
     for (const x of [-5, 0, 5]) panel(1.0, 1.0, 0xcce0e2, 2.2, x, 6.9, 2, 0, Math.PI / 2);
@@ -72,7 +73,8 @@ export function buildScene(map, renderer) {
   scene.add(new THREE.AmbientLight(isM ? 0x203033 : 0x4a3224, isM ? 0.42 : 0.16));
   const T = worldTex();
   const anchors = []; // 灯位：只有离玩家最近的几盏真正点亮（见 lightPool）
-  const objs = { scene, containers: [], extracts: [], dyn: [], anchors, hemi };
+  const refl = new FloorReflection();
+  const objs = { scene, containers: [], extracts: [], dyn: [], anchors, hemi, hemiBase: hemi.intensity, refl };
   map.colliders = [];
   map.colGrid = Array.from({ length: N * N }, () => null);
   const aoMats = [];
@@ -102,7 +104,10 @@ export function buildScene(map, renderer) {
     const kindAt = i => (map.floorHard ? map.floorHard[i] : 0);
     let nf = 0; for (let i = 0; i < N * N; i++) if (map.g[i] !== 1 && kindAt(i) === kind) nf++;
     if (!nf) continue;
-    const floors = new THREE.InstancedMesh(fGeo, FMS[kind], nf);
+    // 倒影强度 / 湿润度：矩阵穹顶的黑曜石地面像刚下过雨一样反光
+    const LK = isM ? [[0, 0], [0.3, 0], [1.0, 0.6], [0.65, 0.35]] : [[0, 0], [0.3, 0.1], [0.75, 0.25], [0.5, 0.15]];
+    floorLook(FMS[kind], LK[kind][0], LK[kind][1]);
+    const floors = new THREE.InstancedMesh(fGeo, FMS[kind], nf); refl.hide.push(floors);
     floors.receiveShadow = true;
     let k = 0;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -125,7 +130,7 @@ export function buildScene(map, renderer) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (map.at(x, y) === 1 && (isFloor(x + 1, y) || isFloor(x - 1, y) || isFloor(x, y + 1) || isFloor(x, y - 1))) wallCells.push([x, y]);
   const exterior = (x, y, dx, dy) => { let cx = x, cy = y; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) return false; cx += dx; cy += dy; } return true; };
 
-  const winMat = cityCube(renderer, theme);
+  const winMat = windowMat(theme);
   const winGeo = new THREE.PlaneGeometry(CELL, WALL_H - 0.75);
   const wins = [], beams = [], mullions = [], extWinSet = new Set();
   for (const [x, y] of wallCells) {
@@ -154,7 +159,7 @@ export function buildScene(map, renderer) {
   const intWalls = wallCells.filter(([x, y]) => !extWinSet.has(y * N + x));
   const extWalls = wallCells.filter(([x, y]) => extWinSet.has(y * N + x));
   const wGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL); wGeo.translate(0, WALL_H / 2, 0);
-  const wmMat = wallMat(theme);
+  const wmMat = wallLook(wallMat(theme));
   if (intWalls.length) {
     const walls = new THREE.InstancedMesh(wGeo, wmMat, intWalls.length);
     walls.castShadow = true; walls.receiveShadow = true;
@@ -194,7 +199,7 @@ export function buildScene(map, renderer) {
     });
     const bm = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1.75, 3.8),
-      new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.15 : 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.075 : 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
       beams.length,
     );
     beams.forEach((m, i) => bm.setMatrixAt(i, m));
@@ -307,6 +312,7 @@ export function buildScene(map, renderer) {
     e.ring = ring; e.col = col;
   }
 
+  bakeFloorAO(map);
   renderer.shadowMap.needsUpdate = true;
   return objs;
 }

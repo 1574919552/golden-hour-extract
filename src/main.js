@@ -46,12 +46,14 @@ function buildMenuBackdrop() {
   const o = buildScene(map, renderer);
   lightPool(o.scene, o.anchors, 6).update(N * CELL / 2, N * CELL / 2);
   const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
-  app.menu = { scene: o.scene, cam, map, t: 0 };
+  app.menu = { scene: o.scene, cam, map, t: 0, refl: o.refl }; resize();
 }
 
 function resize() {
   const q = qOf(settings); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.maxDpr || 1.5) * q.scale); post.setQuality(q);
   renderer.setSize(innerWidth, innerHeight, false); post.setSize(innerWidth, innerHeight);
+  const pr = renderer.getPixelRatio();
+  for (const R of [app.raid?.objs.refl, app.menu?.refl]) if (R) R.setSize(innerWidth * pr, innerHeight * pr, q.refl ?? 0.5);
   for (const c of [app.raid?.camera, app.raid?.vmCam, app.menu?.cam]) if (c) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
 }
 addEventListener('resize', resize);
@@ -163,7 +165,7 @@ function frame(now) {
     const cx = N * CELL / 2, cz = N * CELL / 2, r = N * CELL * 0.18;
     m.cam.position.set(cx + Math.cos(m.t) * r, 2.2, cz + Math.sin(m.t) * r);
     m.cam.lookAt(cx + Math.cos(m.t + 1.2) * r * 1.6, 1.6, cz + Math.sin(m.t + 1.2) * r * 1.6);
-    renderer.render(m.scene, m.cam);
+    m.cam.updateMatrixWorld(); m.refl.render(renderer, m.scene, m.cam); renderer.render(m.scene, m.cam);
   }
   endFrame();
 }

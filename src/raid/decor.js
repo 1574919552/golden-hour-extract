@@ -578,8 +578,15 @@ export function decorate(scene, map, wallCells, isFloor) {
   const washMats = [];
   for (const [x, y] of wallCells) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     if (!isFloor(x + dx, y + dy)) continue;
-    let cx = x - dx, cy = y - dy, ext = true; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) { ext = false; break; } cx -= dx; cy -= dy; } if (ext) continue;
+    let cx = x - dx, cy = y - dy, ext = true; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) { ext = false; break; } cx -= dx; cy -= dy; }
     const px = (x + 0.5 + dx * 0.5) * CELL, pz = (y + 0.5 + dy * 0.5) * CELL, ry = Math.atan2(dx, dy);
+    // 矩阵穹顶：墙板接缝和落地窗立柱上的竖向青色灯带（靠泛光和地面倒影出效果）
+    if (isM && (x * 3 + y * 5) % 3 === 0) {
+      const s = sub(root, px, pz, ry), ox = CELL / 2 - 0.02;
+      add(s, B(0.14, WALL_H - 0.1, ext ? 0.1 : 0.05), M.darkMetal, ox, WALL_H / 2, ext ? 0.04 : 0.02);
+      add(s, B(0.028, WALL_H - 0.5, 0.03), M.cyanLed, ox, WALL_H / 2, ext ? 0.1 : 0.05);
+    }
+    if (ext) continue;
     if ((x * 7 + y * 3) % 4 === 0) {
       const s = sub(root, px, pz, ry);
       if (isM) {
