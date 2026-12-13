@@ -149,6 +149,7 @@ export class Raid {
     this.updateEffects(dt);
     this.updateCamera(dt);
     this.hud.update(this, dt);
+    Music.setRaidTime(this.elapsed);
     if (this.combatHoldT > 0) this.combatHoldT = Math.max(0, this.combatHoldT - dt);
     let mState = 'calm';
     if (this.extractT > 0) mState = 'extract';
