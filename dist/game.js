@@ -33771,7 +33771,7 @@ void main() {
   var _cp = new Vector4();
   var FloorReflection = class {
     constructor() {
-      this.rt = new WebGLRenderTarget(4, 4, { type: UnsignedByteType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+      this.rt = new WebGLRenderTarget(4, 4, { type: UnsignedByteType, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter });
       this.cam = new PerspectiveCamera();
       this.hide = [];
       this.scale = 0.5;
@@ -33868,7 +33868,7 @@ void main() {
   if (uReflOn > 0.5 && vLkR.w > 0.001) {
     vec2 ruv = clamp(vLkR.xy / max(vLkR.w, 1e-4) + (normal.xy - nonPerturbedNormal.xy) * 0.035, vec2(0.002), vec2(0.998));
     float rr = roughnessFactor;
-    vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // \u9650\u4EAE\uFF0C\u907F\u514D\u7B52\u706F\u5012\u5F71\u53D8\u6210\u523A\u773C\u65B9\u5757
+    vec3 rc = min(texture2D(tRefl, ruv).rgb, vec3(1.6)); // \u9650\u4EAE\uFF0C\u907F\u514D\u7B52\u706F\u5012\u5F71\u53D8\u6210\u523A\u773C\u65B9\u5757
     if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
     float fr = pow(clamp(1.0 - saturate(dot(normal, normalize(vViewPosition + vec3(1e-7)))), 0.0, 1.0), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
@@ -40436,7 +40436,7 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
   };
 
   // src/raid/post.js
-  var LOOK = { bloom: 0.42, threshold: 1.12, warm: 0.55, vignette: 0.38 };
+  var LOOK = { bloom: 0.48, threshold: 0.78, warm: 0.55, vignette: 0.38 };
   var VS2 = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
   var SAFE_FN = `
 vec3 safeRGB(vec3 x) {
@@ -40457,8 +40457,8 @@ void main() {
     safeRGB(texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb)
   ) * 0.25;
   float br = max(c.r, max(c.g, c.b));
-  float soft = clamp((br - uThresh + 0.35) / 0.7, 0.0, 1.0);
-  float w = max(br - uThresh, 0.0) + soft * soft * 0.25;
+  float soft = clamp((br - uThresh + 0.15) / 0.30, 0.0, 1.0);
+  float w = max(br - uThresh, 0.0) * 2.2 + soft * soft * 0.18;
   gl_FragColor = vec4(c * (w / max(br, 1e-4)), 1.0);
 }`;
   var BLUR_FS = `
@@ -40517,15 +40517,15 @@ void main() {
       this.bloomOn = true;
       const pr = renderer2.getPixelRatio(), w = Math.max(1, innerWidth * pr | 0), h = Math.max(1, innerHeight * pr | 0);
       const bw = Math.max(1, w * 0.25 | 0), bh = Math.max(1, h * 0.25 | 0);
-      this.sceneRT = new WebGLRenderTarget(w, h, { type: HalfFloatType, samples: 0 });
+      this.sceneRT = new WebGLRenderTarget(w, h, { type: UnsignedByteType, samples: 0 });
       this.sceneRT.depthTexture = new DepthTexture(w, h);
       this.aoRT = new WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
       this.aoOn = false;
       this.aoMat = mkMat(AO_FS, { tDepth: { value: this.sceneRT.depthTexture }, uPInv: { value: new Matrix4() }, uRes: { value: new Vector2(w, h) }, uRad: { value: 0.55 }, uPx: { value: 1 } });
       this.aoMul = mkMat(AOMUL_FS, { tAO: { value: this.aoRT.texture }, uT: { value: new Vector2(1 / w, 1 / h) }, uStr: { value: 0.85 } });
       Object.assign(this.aoMul, { blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor });
-      this.bloomA = new WebGLRenderTarget(bw, bh, { type: HalfFloatType, depthBuffer: false });
-      this.bloomB = new WebGLRenderTarget(bw, bh, { type: HalfFloatType, depthBuffer: false });
+      this.bloomA = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
+      this.bloomB = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
       this.brightMat = mkMat(BRIGHT_FS, { tSrc: { value: null }, uTexel: { value: new Vector2(1 / w, 1 / h) }, uThresh: { value: LOOK.threshold } });
       this.blurMat = mkMat(BLUR_FS, { tSrc: { value: null }, uDir: { value: new Vector2() } });
       this.finalMat = mkMat(FINAL_FS, {
@@ -40548,7 +40548,7 @@ void main() {
         u.uHi.value.set(0.94, 1.02, 1.03);
         u.uBlack.value = 0;
         u.uLift.value.set(6e-3, 95e-4, 0.0105);
-        this.brightMat.uniforms.uThresh.value = 1.18;
+        this.brightMat.uniforms.uThresh.value = 0.74;
       } else {
         u.uSh.value.set(0.92, 0.98, 1.06);
         u.uHi.value.set(1.08, 1, 0.86);

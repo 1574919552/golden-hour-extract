@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-const LOOK = { bloom: 0.42, threshold: 1.12, warm: 0.55, vignette: 0.38 };
+const LOOK = { bloom: 0.48, threshold: 0.78, warm: 0.55, vignette: 0.38 };
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 const SAFE_FN = `
@@ -25,8 +25,8 @@ void main() {
     safeRGB(texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb)
   ) * 0.25;
   float br = max(c.r, max(c.g, c.b));
-  float soft = clamp((br - uThresh + 0.35) / 0.7, 0.0, 1.0);
-  float w = max(br - uThresh, 0.0) + soft * soft * 0.25;
+  float soft = clamp((br - uThresh + 0.15) / 0.30, 0.0, 1.0);
+  float w = max(br - uThresh, 0.0) * 2.2 + soft * soft * 0.18;
   gl_FragColor = vec4(c * (w / max(br, 1e-4)), 1.0);
 }`;
 
@@ -91,15 +91,15 @@ export class Post {
     this.bloomOn = true;
     const pr = renderer.getPixelRatio(), w = Math.max(1, (innerWidth * pr) | 0), h = Math.max(1, (innerHeight * pr) | 0);
     const bw = Math.max(1, (w * 0.25) | 0), bh = Math.max(1, (h * 0.25) | 0);
-    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 0 });
+    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, samples: 0 });
     this.sceneRT.depthTexture = new THREE.DepthTexture(w, h);
     this.aoRT = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
     this.aoOn = false;
     this.aoMat = mkMat(AO_FS, { tDepth: { value: this.sceneRT.depthTexture }, uPInv: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(w, h) }, uRad: { value: 0.55 }, uPx: { value: 1 } });
     this.aoMul = mkMat(AOMUL_FS, { tAO: { value: this.aoRT.texture }, uT: { value: new THREE.Vector2(1 / w, 1 / h) }, uStr: { value: 0.85 } });
     Object.assign(this.aoMul, { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor });
-    this.bloomA = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType, depthBuffer: false });
-    this.bloomB = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.bloomA = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.UnsignedByteType, depthBuffer: false });
+    this.bloomB = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.UnsignedByteType, depthBuffer: false });
     this.brightMat = mkMat(BRIGHT_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2(1 / w, 1 / h) }, uThresh: { value: LOOK.threshold } });
     this.blurMat = mkMat(BLUR_FS, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.finalMat = mkMat(FINAL_FS, {
@@ -116,7 +116,7 @@ export class Post {
     if (theme === 'matrix') {
       u.uSh.value.set(0.90, 0.99, 1.00);
       u.uHi.value.set(0.94, 1.02, 1.03); u.uBlack.value = 0; u.uLift.value.set(0.006, 0.0095, 0.0105);
-      this.brightMat.uniforms.uThresh.value = 1.18;
+      this.brightMat.uniforms.uThresh.value = 0.74;
     } else {
       u.uSh.value.set(0.92, 0.98, 1.06);
       u.uHi.value.set(1.08, 1.0, 0.86); u.uBlack.value = 0.01; u.uLift.value.set(0, 0, 0);

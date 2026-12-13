@@ -16,7 +16,7 @@ export const LU = {
 const _c = new THREE.Vector3(), _t = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Matrix4(), _pl = new THREE.Plane(), _q = new THREE.Vector4(), _cp = new THREE.Vector4();
 export class FloorReflection {
   constructor() {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.cam = new THREE.PerspectiveCamera();
     this.hide = []; this.scale = 0.5; this.on = true;
     LU.tRefl.value = this.rt.texture;
@@ -97,7 +97,7 @@ export function floorLook(mat, k, wet = 0, seam = 0) {
   if (uReflOn > 0.5 && vLkR.w > 0.001) {
     vec2 ruv = clamp(vLkR.xy / max(vLkR.w, 1e-4) + (normal.xy - nonPerturbedNormal.xy) * 0.035, vec2(0.002), vec2(0.998));
     float rr = roughnessFactor;
-    vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
+    vec3 rc = min(texture2D(tRefl, ruv).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
     if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
     float fr = pow(clamp(1.0 - saturate(dot(normal, normalize(vViewPosition + vec3(1e-7)))), 0.0, 1.0), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
