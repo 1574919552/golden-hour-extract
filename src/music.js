@@ -1,6 +1,6 @@
 // 程序化动态配乐：纯 WebAudio 实时合成，零外部音频素材。
-// solstice：92 BPM 美国西海岸黄金时代 G-Funk / 日落 Rhodes 爵士放克
-// matrix：110 BPM 暗夜赛博脉冲合成器
+// solstice：3 首 8 小节 A/B 轮换西海岸黄金时代 G-Funk / 日落 Rhodes / 复古爵士
+// matrix：2 首 8 小节 A/B 轮换暗夜赛博脉冲合成器
 import * as SFX from './audio.js';
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -13,51 +13,189 @@ const MIX = {
   extract: { chords: 0.75, bass: 1.00, drums: 1.00, perc: 0.80, lead: 1.00 },
 };
 
-const SOLSTICE = {
-  bpm: 92,
-  swing: 0.018,
-  chords: [
-    [53, 56, 60, 63, 67], // Fm9
-    [53, 56, 62, 67, 70], // Bb13 (smooth voice leading)
-    [51, 55, 58, 62, 67], // Ebmaj9
-    [48, 52, 55, 58, 63], // C7#9
-  ],
-  bass: [
-    [29,0,0,41, 0,0,29,0, 0,0,36,0, 29,0,34,0],
-    [34,0,0,46, 0,0,34,0, 0,0,41,0, 34,0,36,39],
-    [27,0,0,39, 0,0,27,0, 0,0,34,0, 27,0,31,34],
-    [36,0,0,48, 0,0,36,0, 0,0,43,0, 36,0,34,31],
-  ],
-  lead: [
-    [77,0,0,0, 80,0,82,0, 84,0,0,82, 80,0,77,0],
-    [79,0,0,0, 77,0,75,0, 77,0,0,0,  0,0,75,77],
-    [79,0,0,82, 84,0,87,0, 84,0,0,82, 79,0,77,0],
-    [75,0,0,0, 77,0,79,0, 75,0,0,0,  72,0,75,0],
-  ],
-};
+const SOLSTICE_TRACKS = [
+  {
+    name: 'Pacific Slow Lane',
+    bpm: 92,
+    swing: 0.018,
+    chords: [
+      [53, 56, 60, 63, 67], // Fm9
+      [53, 56, 62, 67, 70], // Bb13
+      [51, 55, 58, 62, 67], // Ebmaj9
+      [48, 52, 55, 58, 63], // C7#9
+      [49, 53, 56, 60, 63], // Dbmaj9
+      [48, 51, 55, 58, 62], // Cm9
+      [46, 49, 53, 56, 60], // Bbm9
+      [48, 52, 55, 58, 63], // C7#9
+    ],
+    bass: [
+      [29,0,0,41, 0,0,29,0, 0,0,36,0, 29,0,34,0],
+      [34,0,0,46, 0,0,34,0, 0,0,41,0, 34,0,36,39],
+      [27,0,0,39, 0,0,27,0, 0,0,34,0, 27,0,31,34],
+      [36,0,0,48, 0,0,36,0, 0,0,43,0, 36,0,34,31],
+      [25,0,0,37, 0,0,25,0, 0,0,32,0, 25,0,29,32],
+      [36,0,0,48, 0,0,36,0, 0,0,43,0, 36,0,39,43],
+      [34,0,0,46, 0,0,34,0, 0,0,41,0, 34,0,31,29],
+      [36,0,0,48, 0,0,36,0, 0,0,43,0, 36,0,34,31],
+    ],
+    lead: [
+      [77,0,0,0, 80,0,82,0, 84,0,0,82, 80,0,77,0],
+      [79,0,0,0, 77,0,75,0, 77,0,0,0,  0,0,75,77],
+      [79,0,0,82, 84,0,87,0, 84,0,0,82, 79,0,77,0],
+      [75,0,0,0, 77,0,79,0, 75,0,0,0,  72,0,75,0],
+      [80,0,0,0, 84,0,85,0, 84,0,0,80, 77,0,75,0],
+      [79,0,0,82, 84,0,0,82, 79,0,0,0,  75,0,77,0],
+      [77,0,0,0, 80,0,82,0, 80,0,0,77, 75,0,72,0],
+      [75,0,0,79, 82,0,0,84, 82,0,79,0, 77,0,75,0],
+    ],
+  },
+  {
+    name: 'Sunset Strip 1986',
+    bpm: 96,
+    swing: 0.014,
+    chords: [
+      [48, 51, 55, 58, 62], // Cm9
+      [56, 60, 63, 67, 70], // Abmaj9
+      [51, 55, 58, 62, 67], // Ebmaj9
+      [58, 62, 65, 68, 72], // Bb13
+      [53, 56, 60, 63, 67], // Fm9
+      [55, 58, 62, 65, 69], // Gm9
+      [56, 60, 63, 67, 70], // Abmaj9
+      [55, 59, 62, 65, 70], // G7#9
+    ],
+    bass: [
+      [36,0,36,0, 48,0,36,0, 39,0,43,0, 36,0,43,46],
+      [32,0,32,0, 44,0,32,0, 36,0,39,0, 32,0,39,43],
+      [27,0,27,0, 39,0,27,0, 31,0,34,0, 27,0,34,39],
+      [34,0,34,0, 46,0,34,0, 38,0,41,0, 34,0,38,41],
+      [29,0,29,0, 41,0,29,0, 32,0,36,0, 29,0,36,39],
+      [31,0,31,0, 43,0,31,0, 34,0,38,0, 31,0,38,41],
+      [32,0,32,0, 44,0,32,0, 36,0,39,0, 32,0,39,44],
+      [31,0,31,0, 43,0,31,0, 35,0,38,0, 31,0,34,35],
+    ],
+    lead: [
+      [79,0,0,82, 84,0,0,86, 84,0,82,0, 79,0,75,0],
+      [80,0,0,84, 87,0,0,84, 82,0,80,0, 79,0,0,0],
+      [79,0,82,0, 87,0,86,0, 82,0,0,79, 75,0,74,0],
+      [77,0,0,82, 84,0,82,0, 79,0,0,0,  0,0,77,79],
+      [80,0,0,84, 87,0,0,84, 80,0,79,0, 75,0,77,0],
+      [79,0,0,82, 86,0,0,82, 79,0,77,0, 74,0,77,0],
+      [80,0,84,0, 87,0,91,0, 87,0,84,0, 82,0,80,0],
+      [79,0,0,83, 86,0,0,89, 86,0,83,0, 79,0,77,0],
+    ],
+  },
+  {
+    name: 'Rooftop Velvet Jazz',
+    bpm: 88,
+    swing: 0.020,
+    chords: [
+      [55, 58, 62, 65, 69], // Gm9
+      [48, 52, 55, 58, 62], // C13
+      [53, 57, 60, 64, 67], // Fmaj9
+      [50, 53, 57, 60, 64], // Dm9
+      [51, 55, 58, 62, 67], // Ebmaj9
+      [50, 54, 57, 60, 65], // D7#9
+      [55, 58, 62, 65, 69], // Gm9
+      [57, 61, 64, 67, 72], // A7#9
+    ],
+    bass: [
+      [31,0,0,43, 0,0,31,0, 0,0,38,0, 31,0,36,0],
+      [36,0,0,48, 0,0,36,0, 0,0,43,0, 36,0,34,31],
+      [29,0,0,41, 0,0,29,0, 0,0,36,0, 29,0,33,36],
+      [26,0,0,38, 0,0,26,0, 0,0,33,0, 26,0,29,33],
+      [27,0,0,39, 0,0,27,0, 0,0,34,0, 27,0,31,34],
+      [26,0,0,38, 0,0,26,0, 0,0,33,0, 26,0,29,30],
+      [31,0,0,43, 0,0,31,0, 0,0,38,0, 31,0,34,38],
+      [33,0,0,45, 0,0,33,0, 0,0,40,0, 33,0,36,38],
+    ],
+    lead: [
+      [79,0,0,0, 82,0,84,0, 86,0,0,84, 82,0,79,0],
+      [81,0,0,0, 79,0,77,0, 79,0,0,0,  0,0,77,79],
+      [81,0,0,84, 86,0,89,0, 86,0,0,84, 81,0,79,0],
+      [77,0,0,0, 79,0,81,0, 77,0,0,0,  74,0,77,0],
+      [82,0,0,0, 86,0,87,0, 86,0,0,82, 79,0,77,0],
+      [81,0,0,84, 86,0,0,84, 81,0,0,0,  78,0,81,0],
+      [79,0,0,0, 82,0,84,0, 86,0,0,82, 79,0,77,0],
+      [76,0,0,79, 81,0,0,84, 81,0,79,0, 76,0,74,0],
+    ],
+  },
+];
 
-const MATRIX = {
-  bpm: 110,
-  swing: 0,
-  chords: [
-    [50, 53, 57, 60, 64], // Dm9
-    [46, 53, 57, 60, 65], // Bbmaj7
-    [43, 50, 53, 58, 62], // Gm9
-    [45, 52, 55, 61, 64], // A7
-  ],
-  bass: [
-    [38,38,38,38, 38,38,50,38, 38,38,38,38, 45,38,48,38],
-    [34,34,34,34, 34,34,46,34, 34,34,34,34, 41,34,46,34],
-    [31,31,31,31, 31,31,43,31, 31,31,31,31, 38,31,41,31],
-    [33,33,33,33, 33,33,45,33, 33,33,40,33, 45,33,48,45],
-  ],
-  arp: [
-    [62,65,69,72, 74,72,69,65, 62,65,69,76, 74,72,69,65],
-    [58,62,65,69, 74,69,65,62, 58,62,65,72, 70,69,65,62],
-    [55,58,62,67, 70,67,62,58, 55,58,62,69, 67,65,62,58],
-    [57,61,64,67, 73,69,67,64, 57,61,64,71, 69,67,64,61],
-  ],
-};
+const MATRIX_TRACKS = [
+  {
+    name: 'Obsidian Vault',
+    bpm: 110,
+    swing: 0,
+    chords: [
+      [50, 53, 57, 60, 64], // Dm9
+      [46, 53, 57, 60, 65], // Bbmaj7
+      [43, 50, 53, 58, 62], // Gm9
+      [45, 52, 55, 61, 64], // A7
+      [50, 53, 57, 60, 67], // Dm11
+      [48, 55, 58, 62, 65], // Cm9
+      [46, 53, 57, 60, 65], // Bbmaj7
+      [45, 52, 57, 61, 64], // A7
+    ],
+    bass: [
+      [38,38,38,38, 38,38,50,38, 38,38,38,38, 45,38,48,38],
+      [34,34,34,34, 34,34,46,34, 34,34,34,34, 41,34,46,34],
+      [31,31,31,31, 31,31,43,31, 31,31,31,31, 38,31,41,31],
+      [33,33,33,33, 33,33,45,33, 33,33,40,33, 45,33,48,45],
+      [38,38,38,38, 38,38,50,38, 38,38,45,38, 50,38,48,38],
+      [36,36,36,36, 36,36,48,36, 36,36,43,36, 48,36,46,36],
+      [34,34,34,34, 34,34,46,34, 34,34,41,34, 46,34,45,34],
+      [33,33,33,33, 33,33,45,33, 33,33,40,33, 45,33,49,45],
+    ],
+    arp: [
+      [62,65,69,72, 74,72,69,65, 62,65,69,76, 74,72,69,65],
+      [58,62,65,69, 74,69,65,62, 58,62,65,72, 70,69,65,62],
+      [55,58,62,67, 70,67,62,58, 55,58,62,69, 67,65,62,58],
+      [57,61,64,67, 73,69,67,64, 57,61,64,71, 69,67,64,61],
+      [62,65,69,74, 77,74,69,65, 62,65,69,79, 77,74,69,65],
+      [60,63,67,70, 74,70,67,63, 60,63,67,75, 74,70,67,63],
+      [58,62,65,69, 74,69,65,62, 58,62,65,74, 72,69,65,62],
+      [57,61,64,69, 73,69,64,61, 57,61,64,76, 73,69,64,61],
+    ],
+  },
+  {
+    name: 'Neural Cascade',
+    bpm: 114,
+    swing: 0,
+    chords: [
+      [45, 48, 52, 55, 59], // Am9
+      [41, 48, 52, 55, 60], // Fmaj7
+      [43, 47, 50, 55, 59], // G6
+      [40, 44, 47, 50, 55], // E7#9
+      [45, 48, 52, 55, 62], // Am11
+      [43, 47, 50, 55, 59], // G6
+      [41, 48, 52, 55, 60], // Fmaj7
+      [40, 44, 47, 52, 56], // E7
+    ],
+    bass: [
+      [33,33,33,33, 33,33,45,33, 33,33,40,33, 45,33,43,33],
+      [29,29,29,29, 29,29,41,29, 29,29,36,29, 41,29,40,29],
+      [31,31,31,31, 31,31,43,31, 31,31,38,31, 43,31,41,31],
+      [28,28,28,28, 28,28,40,28, 28,28,35,28, 40,28,44,40],
+      [33,33,33,33, 33,33,45,33, 33,33,40,33, 45,33,48,33],
+      [31,31,31,31, 31,31,43,31, 31,31,38,31, 43,31,45,31],
+      [29,29,29,29, 29,29,41,29, 29,29,36,29, 41,29,43,29],
+      [28,28,28,28, 28,28,40,28, 28,28,35,28, 40,28,44,47],
+    ],
+    arp: [
+      [57,60,64,67, 71,67,64,60, 57,60,64,72, 71,67,64,60],
+      [53,57,60,64, 69,64,60,57, 53,57,60,67, 65,64,60,57],
+      [55,59,62,67, 71,67,62,59, 55,59,62,69, 67,62,59,55],
+      [52,56,59,64, 68,64,59,56, 52,56,59,71, 68,64,59,56],
+      [57,60,64,69, 74,69,64,60, 57,60,64,76, 74,69,64,60],
+      [55,59,62,67, 71,67,62,59, 55,59,62,74, 71,67,62,59],
+      [53,57,60,64, 69,64,60,57, 53,57,60,72, 69,64,60,57],
+      [52,56,59,64, 68,64,59,56, 52,56,59,71, 68,64,59,56],
+    ],
+  },
+];
+
+const getTracks = theme => (theme === 'matrix' ? MATRIX_TRACKS : SOLSTICE_TRACKS);
+const getTrack = (theme, idx) => { const list = getTracks(theme); return list[idx % list.length]; };
 
 function makePlateIR(ctx, sec = 1.1) {
   const n = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -260,20 +398,19 @@ function playArp(b, t, midi, dur) {
   const o = c.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(f, t);
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(900, t + dur);
   const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.11, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  const ds = c.createGain(); ds.gain.value = 0.35;
-  o.connect(lp); lp.connect(g); g.connect(b.layers.lead); g.connect(ds); ds.connect(b.delaySend);
+  o.connect(lp); lp.connect(g); g.connect(b.layers.lead);
   o.start(t); o.stop(t + dur + 0.03);
 }
 
-function scheduleStep(b, themeName, stepIdx, t, m) {
+function scheduleStep(b, themeName, track, stepIdx, t, m) {
   const active = k => m[k] >= 0.02 || b.layers[k].gain.value >= 0.02;
-  const bar = (stepIdx >> 4) & 3, s = stepIdx & 15;
+  const bar = (stepIdx >> 4) & 7, s = stepIdx & 15;
+  const stepDur = 60 / track.bpm / 4;
   if (themeName === 'matrix') {
-    const stepDur = 60 / MATRIX.bpm / 4;
-    if (s === 0 && active('chords')) playPad(b, t, MATRIX.chords[bar], stepDur * 16.5);
-    const bm = MATRIX.bass[bar][s];
+    if (s === 0 && active('chords')) playPad(b, t, track.chords[bar], stepDur * 16.5);
+    const bm = track.bass[bar][s];
     if (bm && active('bass')) playMoogBass(b, t, bm, stepDur * 0.85);
-    const am = MATRIX.arp[bar][s];
+    const am = track.arp[bar][s];
     if (am && active('lead') && (s % 2 === 0 || s === 7 || s === 15)) playArp(b, t, am, stepDur * 1.4);
     if (active('drums')) {
       if (s === 0 || s === 6 || s === 8 || s === 14) playKick(b, t, s === 0 ? 1 : 0.8);
@@ -283,21 +420,20 @@ function scheduleStep(b, themeName, stepIdx, t, m) {
     return;
   }
 
-  // solstice: 92 BPM West Coast Golden Hour
-  const stepDur = 60 / SOLSTICE.bpm / 4;
-  const sw = (s % 2 === 1) ? SOLSTICE.swing : 0;
+  // solstice: West Coast Golden Hour
+  const sw = (s % 2 === 1) ? track.swing : 0;
   const st = t + sw;
 
   if (active('chords')) {
-    if (s === 0) playRhodes(b, st, SOLSTICE.chords[bar], stepDur * 6.2);
-    else if (s === 6) playRhodes(b, st, SOLSTICE.chords[bar], stepDur * 5.6);
-    else if (s === 12) playRhodes(b, st, SOLSTICE.chords[bar], stepDur * 3.8);
+    if (s === 0) playRhodes(b, st, track.chords[bar], stepDur * 6.2);
+    else if (s === 6) playRhodes(b, st, track.chords[bar], stepDur * 5.6);
+    else if (s === 12) playRhodes(b, st, track.chords[bar], stepDur * 3.8);
   }
 
-  const bm = SOLSTICE.bass[bar][s];
+  const bm = track.bass[bar][s];
   if (bm && active('bass')) playMoogBass(b, st, bm, stepDur * (s === 0 || s === 6 ? 2.2 : 1.4));
 
-  const lm = SOLSTICE.lead[bar][s];
+  const lm = track.lead[bar][s];
   if (lm && active('lead')) playGFunkLead(b, st, lm, stepDur * (s === 0 || s === 8 ? 3.2 : 1.8));
 
   if (active('drums')) {
@@ -313,7 +449,13 @@ function scheduleStep(b, themeName, stepIdx, t, m) {
 
 // ---------- 实时播放器状态 ----------
 let bus = null, timer = null, curTheme = 'solstice', curState = 'hideout';
+let trackIdx = 0, barsPlayed = 0;
 let nextTime = 0, stepIdx = 0, curVol = 0.6, muffled = false, wantStart = false;
+
+function syncDelay(b, trk) {
+  const dt = 0.75 * 60 / trk.bpm;
+  b.delayL.delayTime.value = dt; b.delayR.delayTime.value = dt * 0.666;
+}
 
 function applyMix(b, state, immediate = false) {
   const m = MIX[state] || MIX.calm, t = b.ctx.currentTime;
@@ -334,7 +476,7 @@ function ensureBus() {
   const c = SFX.getContext();
   if (!c) return null;
   if (!bus || bus.ctx !== c) {
-    bus = createBus(c, SFX.getNoiseBuffer() || makeNoiseBuf(c), curTheme === 'matrix' ? MATRIX.bpm : SOLSTICE.bpm, curVol);
+    bus = createBus(c, SFX.getNoiseBuffer() || makeNoiseBuf(c), getTrack(curTheme, trackIdx).bpm, curVol);
     applyMix(bus, curState, true);
     applyMuffle(bus);
   }
@@ -345,13 +487,23 @@ function tick() {
   if (!bus || bus.ctx.state !== 'running') return;
   const now = bus.ctx.currentTime;
   if (nextTime < now - 0.05) nextTime = now + 0.05;
-  const bpm = curTheme === 'matrix' ? MATRIX.bpm : SOLSTICE.bpm;
-  const stepDur = 60 / bpm / 4;
   const m = MIX[curState] || MIX.calm;
   while (nextTime < now + 0.32) {
-    scheduleStep(bus, curTheme, stepIdx, nextTime, m);
+    const trk = getTrack(curTheme, trackIdx);
+    const stepDur = 60 / trk.bpm / 4;
+    scheduleStep(bus, curTheme, trk, stepIdx, nextTime, m);
     nextTime += stepDur;
-    stepIdx = (stepIdx + 1) & 63;
+    stepIdx = (stepIdx + 1) & 127;
+    if ((stepIdx & 15) === 0) {
+      barsPlayed++;
+      if (barsPlayed >= 16) {
+        barsPlayed = 0;
+        stepIdx = 0;
+        trackIdx = (trackIdx + 1) % getTracks(curTheme).length;
+        bus.prevLeadFreq = 0;
+        syncDelay(bus, getTrack(curTheme, trackIdx));
+      }
+    }
   }
 }
 
@@ -364,31 +516,46 @@ export function duck(depth = 0.45, hold = 0.08, release = 0.38) {
 }
 
 export function start(theme = curTheme, state = curState) {
+  const themeChanged = theme !== curTheme;
   curTheme = theme; curState = state; wantStart = true;
+  if (themeChanged) { trackIdx = 0; barsPlayed = 0; stepIdx = 0; }
   SFX.setDuckHandler(duck);
   const b = ensureBus();
   if (!b) return;
-  const bpm = curTheme === 'matrix' ? MATRIX.bpm : SOLSTICE.bpm;
-  const dt = 0.75 * 60 / bpm;
-  b.delayL.delayTime.value = dt; b.delayR.delayTime.value = dt * 0.666;
+  syncDelay(b, getTrack(curTheme, trackIdx));
   applyMix(b, curState, false);
   if (!timer) {
     nextTime = b.ctx.currentTime + 0.05;
-    stepIdx = 0;
+    stepIdx = 0; barsPlayed = 0;
     timer = setInterval(tick, 50);
+  } else if (themeChanged) {
+    b.prevLeadFreq = 0;
+    nextTime = b.ctx.currentTime + 0.05;
   }
 }
 
 export function setTheme(theme) {
   if (theme === curTheme) return;
-  curTheme = theme; stepIdx = 0;
+  curTheme = theme; trackIdx = 0; barsPlayed = 0; stepIdx = 0;
   if (bus) {
-    const bpm = curTheme === 'matrix' ? MATRIX.bpm : SOLSTICE.bpm;
-    const dt = 0.75 * 60 / bpm;
-    bus.delayL.delayTime.value = dt; bus.delayR.delayTime.value = dt * 0.666;
+    syncDelay(bus, getTrack(curTheme, trackIdx));
     bus.prevLeadFreq = 0;
     nextTime = bus.ctx.currentTime + 0.05;
   }
+}
+
+export function nextTrack() {
+  trackIdx = (trackIdx + 1) % getTracks(curTheme).length;
+  barsPlayed = 0; stepIdx = 0;
+  if (bus) {
+    syncDelay(bus, getTrack(curTheme, trackIdx));
+    bus.prevLeadFreq = 0;
+    nextTime = bus.ctx.currentTime + 0.05;
+  }
+}
+
+export function getNowPlaying() {
+  return { theme: curTheme, state: curState, trackIdx, track: getTrack(curTheme, trackIdx).name, total: getTracks(curTheme).length };
 }
 
 export function setState(state) {
@@ -417,14 +584,14 @@ export function stop() {
 export function onUnlock() { if (wantStart) start(curTheme, curState); }
 
 // 离线渲染预览（用于验收试听）
-export async function renderOffline(theme = 'solstice', statesSeq = ['calm', 'combat'], barsPerState = 2) {
-  const bpm = theme === 'matrix' ? MATRIX.bpm : SOLSTICE.bpm;
-  const stepDur = 60 / bpm / 4;
+export async function renderOffline(theme = 'solstice', statesSeq = ['calm', 'combat'], barsPerState = 4, idx = 0) {
+  const trk = getTrack(theme, idx);
+  const stepDur = 60 / trk.bpm / 4;
   const totalBars = statesSeq.length * barsPerState;
   const totalSec = totalBars * 16 * stepDur + 0.8;
   const sr = 44100;
   const off = new OfflineAudioContext(2, Math.ceil(totalSec * sr), sr);
-  const b = createBus(off, makeNoiseBuf(off), bpm, 0.85);
+  const b = createBus(off, makeNoiseBuf(off), trk.bpm, 0.85);
   let step = 0, t = 0.05;
   for (let si = 0; si < statesSeq.length; si++) {
     const m = MIX[statesSeq[si]] || MIX.calm;
@@ -434,7 +601,7 @@ export async function renderOffline(theme = 'solstice', statesSeq = ['calm', 'co
     }
     for (let bar = 0; bar < barsPerState; bar++) {
       for (let s = 0; s < 16; s++) {
-        scheduleStep(b, theme, step & 63, t, m);
+        scheduleStep(b, theme, trk, step & 127, t, m);
         t += stepDur; step++;
       }
     }

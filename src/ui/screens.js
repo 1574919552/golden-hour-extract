@@ -92,7 +92,7 @@ export class Screens {
       <div class="map-pick">${Object.values(MAPS).map(m => `<button class="mp-btn ${this.app.selectedMap === m.id ? 'on' : ''}" data-map="${m.id}"><b>${m.name}</b><span>${m.tag} · ${m.diff}</span></button>`).join('')}</div>
       <button class="btn go" id="go">开始行动</button>
       ${lo.primary || lo.sidearm ? '' : '<button class="btn ghost" id="kit">领取免费保底装备</button>'}`;
-    mid.querySelectorAll('.mp-btn').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.refresh(); });
+    mid.querySelectorAll('.mp-btn').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.app.music?.setTheme(this.app.selectedMap); this.refresh(); });
     $('#go', mid).onclick = () => this.tryDeploy();
     if ($('#kit', mid)) $('#kit', mid).onclick = () => { freeKit(this.p); saveProfile(this.p); this.toast('已领取：P9 手枪 + 9mm 子弹 + 绷带'); this.refresh(); };
   }
@@ -167,7 +167,7 @@ export class Screens {
       <div class="checks">${warn.length ? warn.map(w => `<div class="ck warn">⚠ ${w}</div>`).join('') : '<div class="ck ok">✓ 装备齐全，可以出发</div>'}</div>
       <div class="dp-risk">阵亡将失去身上全部装备（安全箱除外）</div>
       <button class="btn go big" id="go">进入行动区域</button></div>`;
-    body.querySelectorAll('.dp-card').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.refresh(); });
+    body.querySelectorAll('.dp-card').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.app.music?.setTheme(this.app.selectedMap); this.refresh(); });
     $('#go', body).onclick = () => this.tryDeploy();
   }
 
