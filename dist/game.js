@@ -33771,7 +33771,7 @@ void main() {
   var _cp = new Vector4();
   var FloorReflection = class {
     constructor() {
-      this.rt = new WebGLRenderTarget(4, 4, { type: UnsignedByteType, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter });
+      this.rt = new WebGLRenderTarget(4, 4, { type: UnsignedByteType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
       this.cam = new PerspectiveCamera();
       this.hide = [];
       this.scale = 0.5;
@@ -33868,7 +33868,7 @@ void main() {
   if (uReflOn > 0.5 && vLkR.w > 0.001) {
     vec2 ruv = clamp(vLkR.xy / max(vLkR.w, 1e-4) + (normal.xy - nonPerturbedNormal.xy) * 0.035, vec2(0.002), vec2(0.998));
     float rr = roughnessFactor;
-    vec3 rc = min(texture2D(tRefl, ruv).rgb, vec3(1.6)); // \u9650\u4EAE\uFF0C\u907F\u514D\u7B52\u706F\u5012\u5F71\u53D8\u6210\u523A\u773C\u65B9\u5757
+    vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // \u9650\u4EAE\uFF0C\u907F\u514D\u7B52\u706F\u5012\u5F71\u53D8\u6210\u523A\u773C\u65B9\u5757
     if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
     float fr = pow(clamp(1.0 - saturate(dot(normal, normalize(vViewPosition + vec3(1e-7)))), 0.0, 1.0), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
@@ -40471,11 +40471,10 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
   var FINAL_FS = `
-uniform sampler2D tSrc, tBloom, tAO; uniform float uBloom, uWarm, uVig, uBlack, uAoStr; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
+uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 ${SAFE_FN}
 void main() {
   vec4 c = vec4(safeRGB(texture2D(tSrc, vUv).rgb), 1.0);
-  if (uAoStr > 0.0) c.rgb *= mix(1.0, texture2D(tAO, vUv).r, uAoStr);
   if (uBloom > 0.0) c.rgb += safeRGB(texture2D(tBloom, vUv).rgb) * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -40505,6 +40504,12 @@ void main() {
   float o = clamp(1.0 - ao * 0.32, 0.0, 1.0);
   gl_FragColor = vec4(vec3((o >= 0.0 && o <= 1.0) ? o : 1.0), 1.0);
 }`;
+  var AOMUL_FS = `
+uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
+void main() {
+  float a = (texture2D(tAO, vUv + vec2(-uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(-uT.x, uT.y)).r + texture2D(tAO, vUv + uT).r) * 0.25;
+  gl_FragColor = vec4(vec3(mix(1.0, a, uStr)), 1.0);
+}`;
   var mkMat = (fragmentShader, uniforms) => new ShaderMaterial({ vertexShader: VS2, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   var Post = class {
     constructor(renderer2) {
@@ -40517,6 +40522,8 @@ void main() {
       this.aoRT = new WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
       this.aoOn = false;
       this.aoMat = mkMat(AO_FS, { tDepth: { value: this.sceneRT.depthTexture }, uPInv: { value: new Matrix4() }, uRes: { value: new Vector2(w, h) }, uRad: { value: 0.55 }, uPx: { value: 1 } });
+      this.aoMul = mkMat(AOMUL_FS, { tAO: { value: this.aoRT.texture }, uT: { value: new Vector2(1 / w, 1 / h) }, uStr: { value: 0.85 } });
+      Object.assign(this.aoMul, { blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor });
       this.bloomA = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
       this.bloomB = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
       this.brightMat = mkMat(BRIGHT_FS, { tSrc: { value: null }, uTexel: { value: new Vector2(1 / w, 1 / h) }, uThresh: { value: LOOK.threshold } });
@@ -40524,11 +40531,9 @@ void main() {
       this.finalMat = mkMat(FINAL_FS, {
         tSrc: { value: null },
         tBloom: { value: null },
-        tAO: { value: this.aoRT.texture },
         uBloom: { value: LOOK.bloom },
         uWarm: { value: LOOK.warm },
         uVig: { value: LOOK.vignette },
-        uAoStr: { value: 0 },
         uSh: { value: new Vector3(0.92, 0.98, 1.06) },
         uBlack: { value: 0.01 },
         uLift: { value: new Vector3() },
@@ -40561,7 +40566,6 @@ void main() {
       this.bloomOn = q.bloom;
       this.aoOn = !!q.ssao;
       this.finalMat.uniforms.uBloom.value = q.bloom ? LOOK.bloom : 0;
-      this.finalMat.uniforms.uAoStr.value = q.ssao ? 0.65 : 0;
     }
     setSize(w, h) {
       const pr = this.r.getPixelRatio(), rw = Math.max(1, w * pr | 0), rh = Math.max(1, h * pr | 0);
@@ -40569,6 +40573,7 @@ void main() {
       this.sceneRT.setSize(rw, rh);
       this.aoRT.setSize(Math.max(1, rw >> 1), Math.max(1, rh >> 1));
       this.aoMat.uniforms.uRes.value.set(rw, rh);
+      this.aoMul.uniforms.uT.value.set(1 / rw, 1 / rh);
       this.bloomA.setSize(bw, bh);
       this.bloomB.setSize(bw, bh);
       this.brightMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
@@ -40592,6 +40597,12 @@ void main() {
         this.quad.material = this.aoMat;
         r.setRenderTarget(this.aoRT);
         this.quad.render(r);
+        this.quad.material = this.aoMul;
+        r.setRenderTarget(this.sceneRT);
+        const ac = r.autoClear;
+        r.autoClear = false;
+        this.quad.render(r);
+        r.autoClear = ac;
       }
       if (raid.vm && !raid.player.dead) raid.vmx.render(r, raid.scene, raid.camera, raid.baseFov, this.sceneRT);
       if (this.bloomOn) {
