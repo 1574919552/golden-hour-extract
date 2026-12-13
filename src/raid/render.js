@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex } from './proctex.js';
 import { floorMats, wallMat, ceilMat, propMats, PROPS, decorate, bakeWorld } from './decor.js';
-import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat, beamLook } from './look.js';
+import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat, beamLook, resetLook, takeHide } from './look.js';
 
 const BEAM_TILT = -0.62;
 // ---------- 环境反射：按主题生成并缓存 PMREM 环境贴图 ----------
@@ -54,6 +54,7 @@ function canvasTex(w, h, draw, rep = 1) {
 const noise = (ctx, w, h, a) => { const d = ctx.getImageData(0, 0, w, h); for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * a; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n; } ctx.putImageData(d, 0, 0); };
 
 export function buildScene(map, renderer) {
+  resetLook();
   const theme = map.theme || 'solstice', isM = theme === 'matrix';
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(isM ? 0x0d1517 : 0x281a12);
@@ -226,6 +227,7 @@ export function buildScene(map, renderer) {
 
   // ---------- 家具 ----------
   decorate(scene, map, wallCells, isFloor);
+  for (const m of takeHide()) refl.hide.push(m);
   const M = propMats(), mat = (c, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
   const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); return b; };
   const propRoot = new THREE.Group();

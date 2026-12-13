@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex, wrapTex } from './proctex.js';
-import { glassLook } from './look.js';
+import { glassLook, holoMat, liquidMat, poolMat, ANIM, regHide } from './look.js';
 
 const R = Math.random, V2 = THREE.Vector2;
 const S = o => new THREE.MeshStandardMaterial(o);
@@ -396,9 +396,12 @@ function boxUV(g) {
 // 把一组静态物体按材质合并成少数几个网格（世界坐标），大幅减少绘制调用
 export function bakeWorld(root, scene, cast = false) {
   root.updateMatrixWorld(true);
-  const by = new Map(), olds = [];
+  const by = new Map(), olds = [], dyns = [];
+  // userData.dyn 的子树（会动的机械臂、自定义着色器的全息/冷却液）不合并，原样挂回场景
+  const skip = new Set();
+  root.traverse(o => { if (o.userData.dyn) { dyns.push(o); o.traverse(c => skip.add(c)); } });
   root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || skip.has(o)) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
@@ -407,6 +410,7 @@ export function bakeWorld(root, scene, cast = false) {
   });
   for (const [m, gs] of by) { const g = mergeGeometries(gs); gs.forEach(x => x.dispose()); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = cast; scene.add(mesh); }
   olds.forEach(g => g.dispose());
+  for (const o of dyns) { o.matrixWorld.decompose(o.position, o.quaternion, o.scale); scene.add(o); }
 }
 
 // ---------- 家具（局部坐标：-z 一侧靠墙，格子 2×2 米居中） ----------
@@ -418,6 +422,13 @@ function chair(g, M, x, z, ry) {
   add(s, B(0.04, 0.5, 0.04), M.wood, -0.2, 0.74, -0.22, -0.12); add(s, B(0.04, 0.5, 0.04), M.wood, 0.2, 0.74, -0.22, -0.12);
 }
 const BOTTLE = [[0, 0], [0.034, 0], [0.036, 0.17], [0.03, 0.2], [0.013, 0.24], [0.012, 0.31], [0.015, 0.32], [0, 0.32]];
+let SCI = null;
+function sciMats() {
+  if (SCI) return SCI;
+  const wire = holoMat(0x45f0dc, 0.35, 0.7); wire.wireframe = true;
+  SCI = { wire, globe: holoMat(0x45f0dc, 0.35, 0.4, true), ring: holoMat(0x7af8ff, -0.25, 1.0), cone: holoMat(0x45f0dc, 0, 0.18), liquid: liquidMat() };
+  return SCI;
+}
 export const PROPS = {
   bed: (g, M) => {
     add(g, RB(1.85, 0.3, 2.0, 0.03), M.wood, 0, 0.15, 0.02);
@@ -521,6 +532,66 @@ export const PROPS = {
     for (const s of [-0.72, 0.72]) add(g, B(0.08, 0.3, 0.56), M.darkMetal, s, 0.15, 0);
     add(g, B(1.6, 0.03, 0.06), M.steel, 0, 0.28, 0);
   },
+  // ---------- 矩阵图科幻道具 ----------
+  // 全息投影台：八棱金属立柱（带灯环）+ 光锥 + 漂浮旋转的全息地球（经纬网 + 实体 + 三道轨道环）
+  holo: (g, M) => {
+    const H = sciMats();
+    add(g, Cy(0.34, 0.1, 8), M.darkMetal, 0, 0.05, 0);
+    add(g, Cy(0.2, 0.82, 8, 0.17), M.darkMetal, 0, 0.5, 0);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; add(g, B(0.03, 0.7, 0.04), M.steel, Math.cos(a) * 0.19, 0.5, Math.sin(a) * 0.19, 0, -a); }
+    add(g, Cy(0.27, 0.1, 8), M.darkMetal, 0, 0.96, 0);
+    add(g, new THREE.TorusGeometry(0.235, 0.012, 6, 40), M.cyanLed, 0, 1.012, 0, Math.PI / 2);
+    add(g, new THREE.TorusGeometry(0.205, 0.008, 6, 40), M.cyanLed, 0, 0.3, 0, Math.PI / 2);
+    add(g, Cy(0.08, 0.04, 16), M.whiteLed, 0, 1.03, 0);
+    const d = new THREE.Group(); d.userData.dyn = true; g.add(d);
+    add(d, Cy(0.06, 0.42, 28, 0.42, true), H.cone, 0, 1.24, 0);
+    add(d, new THREE.SphereGeometry(0.44, 28, 18), H.wire, 0, 1.82, 0);
+    add(d, new THREE.SphereGeometry(0.42, 32, 20), H.globe, 0, 1.82, 0);
+    for (const [rx, rz, r] of [[1.35, 0.2, 0.62], [1.1, -0.5, 0.68], [1.7, 0.7, 0.58]]) add(d, new THREE.TorusGeometry(r, 0.005, 4, 72), H.ring, 0, 1.82, 0, rx, 0, rz);
+  },
+  // 液冷服务器舱：八棱玻璃舱，里面是发光的机架，外面一层带气泡的半透明冷却液，上下金属箍，顶部接管道
+  coolpod: (g, M) => {
+    const H = sciMats(), z = -0.45, h = 2.35;
+    add(g, Cy(0.64, 0.24, 8), M.darkMetal, 0, 0.12, z, 0, Math.PI / 8);
+    add(g, Cy(0.64, 0.26, 8), M.darkMetal, 0, h + 0.13, z, 0, Math.PI / 8);
+    for (const y of [0.27, h - 0.02]) add(g, Cy(0.62, 0.05, 8), M.steel, 0, y, z, 0, Math.PI / 8);
+    add(g, B(0.62, h - 0.3, 0.5), M.darkMetal, 0, h / 2 + 0.12, z);
+    add(g, B(0.56, h - 0.45, 0.012), M.rackFace, 0, h / 2 + 0.12, z + 0.252);
+    for (let i = 0; i < 9; i++) add(g, B(0.5, 0.012, 0.012), M.cyanLed, 0, 0.45 + i * 0.2, z + 0.26);
+    const d = new THREE.Group(); d.userData.dyn = true; g.add(d);
+    add(d, Cy(0.55, h - 0.3, 8, 0.55, true), H.liquid, 0, h / 2 + 0.12, z, 0, Math.PI / 8);
+    add(g, Cy(0.6, h - 0.28, 8, 0.6, true), M.glass, 0, h / 2 + 0.12, z, 0, Math.PI / 8);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(g, B(0.035, h - 0.28, 0.035), M.darkMetal, Math.cos(a) * 0.6, h / 2 + 0.12, z + Math.sin(a) * 0.6, 0, -a); }
+    for (const x of [-0.25, 0.25]) add(g, Cy(0.05, WALL_H - h - 0.26, 12), M.steel, x, (WALL_H + h + 0.26) / 2, z - 0.2);
+    add(g, B(0.2, 0.05, 0.02), M.screen, 0.3, 0.14, z + 0.6);
+  },
+  // 机械臂工作站：工作台 + 三节机械臂（底座转动、大臂小臂摆动），夹爪头带青色灯
+  robotarm: (g, M) => {
+    add(g, RB(1.7, 0.08, 0.8, 0.015), M.darkMetal, 0, 0.88, -0.55);
+    for (const s of [-1, 1]) add(g, B(0.08, 0.84, 0.7), M.darkMetal, s * 0.78, 0.42, -0.55);
+    add(g, B(1.6, 0.02, 0.02), M.cyanLed, 0, 0.85, -0.16);
+    add(g, RB(0.3, 0.12, 0.22, 0.02), M.steel, -0.35, 0.98, -0.5); add(g, B(0.2, 0.02, 0.14), M.screen, -0.35, 1.045, -0.5);
+    add(g, Cy(0.16, 0.08, 20), M.darkMetal, 0.42, 0.96, -0.6);
+    const yaw = new THREE.Group(); yaw.position.set(0.42, 1.0, -0.6); yaw.scale.setScalar(1.45); yaw.userData.dyn = true; g.add(yaw);
+    add(yaw, Cy(0.11, 0.16, 18), M.steel, 0, 0.08, 0);
+    const sh = new THREE.Group(); sh.position.y = 0.18; yaw.add(sh);
+    add(sh, new THREE.SphereGeometry(0.075, 14, 10), M.darkMetal, 0, 0, 0);
+    add(sh, RB(0.09, 0.5, 0.09, 0.02), M.steel, 0, 0.25, 0); add(sh, B(0.012, 0.4, 0.012), M.cyanLed, 0.047, 0.25, 0);
+    const el = new THREE.Group(); el.position.y = 0.5; sh.add(el);
+    add(el, new THREE.SphereGeometry(0.06, 12, 8), M.darkMetal, 0, 0, 0);
+    add(el, RB(0.07, 0.42, 0.07, 0.015), M.steel, 0, 0.21, 0);
+    const hd = new THREE.Group(); hd.position.y = 0.42; el.add(hd);
+    add(hd, Cy(0.045, 0.08, 14), M.darkMetal, 0, 0.02, 0); add(hd, new THREE.TorusGeometry(0.046, 0.008, 6, 18), M.cyanLed, 0, 0.05, 0, Math.PI / 2);
+    for (const s of [-1, 1]) add(hd, B(0.015, 0.09, 0.03), M.steel, s * 0.025, 0.1, 0);
+    // 焊接火花：几根短亮线在夹爪下方闪烁飞溅
+    const sparks = []; const spM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.1), fog: false });
+    for (let i = 0; i < 7; i++) { const m = add(hd, B(0.004, 0.004, 0.05), spM, 0, 0.16, 0); sparks.push(m); }
+    const ph = R() * 6;
+    ANIM.push(t => {
+      const on = Math.sin(t * 3.1 + ph) > 0.2;
+      for (let i = 0; i < sparks.length; i++) { const m = sparks[i], k = (t * 7 + i * 0.37) % 1; m.visible = on;
+        if (on) { const a = i * 2.4 + Math.floor(t * 7 + i * 0.37) * 1.7; m.position.set(Math.cos(a) * k * 0.14, 0.16 + k * 0.08 - k * k * 0.2, Math.sin(a) * k * 0.14); m.rotation.set(a, a * 1.3, 0); m.scale.setScalar(1 - k); } } yaw.rotation.y = -0.5 + Math.sin(t * 0.45 + ph) * 0.9; sh.rotation.x = 0.55 + Math.sin(t * 0.6 + ph) * 0.3; el.rotation.x = 1.45 + Math.sin(t * 0.8 + ph * 1.3) * 0.35; hd.rotation.y = t * 1.2; });
+  },
   serverbank: (g, M) => {
     add(g, B(1.3, 2.3, 0.72), M.darkMetal, 0, 1.15, -0.46);
     add(g, B(1.12, 2.08, 0.03), M.rackFace, 0, 1.16, -0.095);
@@ -616,5 +687,65 @@ export function decorate(scene, map, wallCells, isFloor) {
     washMats.forEach((m, i) => wm.setMatrixAt(i, m));
     scene.add(wm);
   }
+  if (isM) sciDecor(scene, root, map, M);
   bakeWorld(root, scene);
+}
+
+// ---------- 矩阵图：天花板电缆桥架、下垂电缆、玻璃地板冷却池 ----------
+function sciDecor(scene, root, map, M) {
+  const inRoom = (x, y) => map.rooms.find(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
+  const cable = S({ color: 0x0c0e10, roughness: 0.7 });
+  // 一段桥架：沿 ax（'x' 或 'z'）方向，中心 (cx, cz)，长 len；网格底板 + 两侧挡边 + 吊杆 + 3 根电缆
+  const tray = (cx, cz, len, ax, y) => {
+    const s = sub(root, cx, cz, ax === 'x' ? 0 : Math.PI / 2);
+    add(s, B(len, 0.012, 0.34), M.darkMetal, 0, y, 0);
+    for (const z of [-0.17, 0.17]) add(s, B(len, 0.07, 0.012), M.darkMetal, 0, y + 0.035, z);
+    for (let x = -len / 2 + 0.06; x < len / 2; x += 0.12) add(s, B(0.012, 0.014, 0.34), M.black, x, y + 0.008, 0);
+    for (const x of [-len / 2 + 0.2, len / 2 - 0.2]) for (const z of [-0.16, 0.16]) add(s, Cy(0.007, WALL_H - y, 5), M.steel, x, (WALL_H + y) / 2, z);
+    for (const [z, r] of [[-0.09, 0.032], [0, 0.026], [0.08, 0.036]]) add(s, Cy(r, len, 8), cable, 0, y + 0.012 + r, z, 0, 0, Math.PI / 2);
+  };
+  // 走廊：每格一段，偏到一侧
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (map.at(x, y) === 1 || inRoom(x, y)) continue;
+    const alongX = map.at(x - 1, y) !== 1 || map.at(x + 1, y) !== 1;
+    const cx = (x + 0.5) * CELL, cz = (y + 0.5) * CELL;
+    if (alongX) tray(cx, cz + 0.55, CELL, 'x', WALL_H - 0.2); else tray(cx + 0.55, cz, CELL, 'z', WALL_H - 0.2);
+  }
+  // 房间：沿长边每 4 米一条，偶尔垂下一根电缆
+  const droop = (x0, z0, x1, z1, y, sag) => {
+    const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector3(x0 + (x1 - x0) * t, y - Math.sin(t * Math.PI) * sag, z0 + (z1 - z0) * t)); }
+    add(root, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.022, 6), cable);
+  };
+  for (const r of map.rooms) {
+    if (r.w < 4 || r.h < 4) continue;
+    const alongX = r.w >= r.h, x0 = r.x * CELL, z0 = r.y * CELL, w = r.w * CELL, d = r.h * CELL, y = WALL_H - 0.34;
+    const span = (alongX ? w : d) - 1.6, n = Math.max(1, Math.floor((alongX ? d : w) / 4));
+    for (let i = 0; i < n; i++) {
+      const o = ((alongX ? d : w) * (i + 0.5)) / n;
+      const cx = alongX ? x0 + w / 2 : x0 + o, cz = alongX ? z0 + o : z0 + d / 2;
+      tray(cx, cz, span, alongX ? 'x' : 'z', y);
+      if (R() < 0.7) { const a = (R() - 0.5) * span * 0.6, L = 1.4 + R() * 1.2;
+        if (alongX) droop(cx + a, cz + 0.12, cx + a + L, cz + 0.12, y, 0.35 + R() * 0.5); else droop(cx + 0.12, cz + a, cx + 0.12, cz + a + L, y, 0.35 + R() * 0.5); }
+    }
+  }
+  // 玻璃地板冷却池：放在大厅或实验室里一块 3×2 格的空地上
+  for (const r of map.rooms) {
+    if (r.type !== 'dome' && r.type !== 'lab' && r.type !== 'server') continue;
+    let spot = null;
+    for (let t = 0; t < 40 && !spot; t++) {
+      const x = r.x + 1 + Math.floor(R() * Math.max(1, r.w - 4)), y = r.y + 1 + Math.floor(R() * Math.max(1, r.h - 3));
+      let ok = x + 3 <= r.x + r.w - 1 && y + 2 <= r.y + r.h - 1;
+      for (let yy = y - 1; ok && yy < y + 3; yy++) for (let xx = x - 1; xx < x + 4; xx++) if (map.at(xx, yy) !== 0) ok = false;
+      if (ok) spot = { x, y };
+    }
+    if (!spot) continue;
+    const x0 = spot.x * CELL + 0.15, z0 = spot.y * CELL + 0.15, w = 3 * CELL - 0.3, d = 2 * CELL - 0.3;
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(w, d), poolMat()); pool.rotation.x = -Math.PI / 2; pool.position.set(x0 + w / 2, 0.004, z0 + d / 2);
+    pool.material.polygonOffset = true; pool.material.polygonOffsetFactor = -2; scene.add(pool); regHide(pool);
+    for (const [px, pz, sx, sz] of [[x0 + w / 2, z0, w + 0.12, 0.08], [x0 + w / 2, z0 + d, w + 0.12, 0.08], [x0, z0 + d / 2, 0.08, d], [x0 + w, z0 + d / 2, 0.08, d]]) {
+      add(root, B(sx, 0.022, sz), M.darkMetal, px, 0.011, pz);
+      add(root, B(sx > sz ? sx : 0.012, 0.006, sx > sz ? 0.012 : sz), M.cyanLed, px + (sx > sz ? 0 : (px < x0 + w / 2 ? 0.03 : -0.03)), 0.024, pz + (sx > sz ? (pz < z0 + d / 2 ? 0.03 : -0.03) : 0));
+    }
+    if (r.type !== 'dome') break;
+  }
 }

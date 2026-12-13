@@ -102,7 +102,7 @@ export function generate(seed, theme = 'solstice') {
     ? { dome: ['cybercase', 'serverrack', 'terminal'], server: ['serverrack', 'serverrack', 'terminal'], bridge: ['terminal', 'cybercase', 'medbox'], lab: ['medbox', 'terminal', 'serverrack'], gallery: ['cybercase', 'cybercase', 'terminal'], office: ['terminal', 'safe', 'serverrack'], security: ['weaponcase', 'weaponcase', 'terminal', 'medbox'], vault: ['cybercase', 'safe', 'serverrack'] }
     : { lobby: ['suitcase', 'suitcase', 'drawer'], suite: ['safe', 'suitcase', 'minibar', 'drawer'], room: ['suitcase', 'drawer', 'minibar'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox', 'minibar'], gallery: ['gallery', 'gallery', 'drawer'], office: ['pc', 'safe', 'drawer'], security: ['weaponcase', 'weaponcase', 'pc', 'medbox'], clinic: ['medbox', 'medbox', 'drawer'], vault: ['safe', 'safe', 'gallery'] };
   const PROP = isM
-    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank'], server: ['serverbank', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['desk', 'serverbank', 'locker'], gallery: ['plinth', 'plinth', 'bench'], office: ['desk', 'serverbank'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank'] }
+    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'holo', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'coolpod', 'holo', 'locker'], gallery: ['plinth', 'plinth', 'bench', 'holo'], office: ['desk', 'serverbank', 'robotarm'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
     : { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
   for (const r of rooms) {
     const edge = freeEdge(r);
@@ -111,9 +111,9 @@ export function generate(seed, theme = 'solstice') {
     const nP = Math.floor(r.w * r.h / 16);
     for (let i = 0; i < nP; i++) {
       const kind = PROP[r.type][ri(0, PROP[r.type].length - 1)];
-      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank';
+      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank' || kind === 'coolpod';
       let c;
-      if (kind === 'pillar' || kind === 'plinth' || kind === 'table' || kind === 'sofa' || kind === 'stool' || kind === 'planter') {
+      if (kind === 'pillar' || kind === 'plinth' || kind === 'table' || kind === 'sofa' || kind === 'stool' || kind === 'planter' || kind === 'holo') {
         // 房间中部
         const x = ri(r.x + 1, r.x + r.w - 2), y = ri(r.y + 1, r.y + r.h - 2);
         if (at(x, y) !== 0) continue;

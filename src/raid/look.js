@@ -65,14 +65,23 @@ export function floorLook(mat, k, wet = 0, seam = 0) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, LU, { uReflK: { value: k }, uWet: { value: wet }, uSeam: { value: seam } });
     sh.vertexShader = 'uniform mat4 uReflMat; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + WPOS_V);
-    sh.fragmentShader = 'uniform sampler2D tRefl, tAO; uniform float uReflOn, uReflK, uWorld, uWet, uSeam; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform sampler2D tRefl, tAO; uniform float uReflOn, uReflK, uWorld, uWet, uSeam, uTime; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = max(0.03, roughnessFactor * (1.0 - uWet));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
   float lkAO = texture2D(tAO, vLkW.xz / uWorld).r;
   // 石材拼缝：uSeam 为砖块边长（米），0 表示不画
-  float lkSeam = 0.0;
+  float lkSeam = 0.0, lkFlow = 0.0;
   if (uSeam > 0.0) { vec2 sq = vLkW.xz / uSeam, sd = abs(fract(sq + 0.5) - 0.5) * uSeam, sw = max(fwidth(vLkW.xz), vec2(1e-4));
-    lkSeam = max(1.0 - smoothstep(0.0025, 0.0025 + sw.x * 1.5, sd.x), 1.0 - smoothstep(0.0025, 0.0025 + sw.y * 1.5, sd.y)); }
+    float sx = 1.0 - smoothstep(0.0025, 0.0025 + sw.x * 1.5, sd.x), sz = 1.0 - smoothstep(0.0025, 0.0025 + sw.y * 1.5, sd.y);
+    lkSeam = max(sx, sz);
+    // 数据流：部分拼缝里有青色光脉冲沿缝流动（每条缝随机决定有没有、方向和速度）
+    vec2 li = floor(sq + 0.5);
+    float hx = fract(sin(li.x * 91.7 + 3.1) * 43758.5), hz = fract(sin(li.y * 57.3 + 8.9) * 43758.5);
+    float px = fract(vLkW.z * 0.06 * sign(hx - 0.5) - uTime * (0.08 + 0.1 * hx) + hx * 7.0);
+    float pz = fract(vLkW.x * 0.06 * sign(hz - 0.5) - uTime * (0.08 + 0.1 * hz) + hz * 7.0);
+    float gx = (smoothstep(0.75, 0.97, px) - step(0.97, px)) * step(0.55, hx), gz = (smoothstep(0.75, 0.97, pz) - step(0.97, pz)) * step(0.55, hz);
+    float wide = 1.0 - smoothstep(0.0, 0.03, min(sd.x, sd.y));
+    lkFlow = max(sx * gx, sz * gz) + wide * max(gx * (1.0 - smoothstep(0.0, 0.03, sd.x)), gz * (1.0 - smoothstep(0.0, 0.03, sd.y))) * 0.12; }
   lkAO *= 1.0 - lkSeam * 0.8;
   reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.6);
   reflectedLight.indirectSpecular *= lkAO * mix(1.0, 0.12, uReflOn * min(1.0, uReflK * 1.5)); // 有真实倒影时，环境贴图的假反光大幅减弱`)
@@ -80,11 +89,12 @@ export function floorLook(mat, k, wet = 0, seam = 0) {
   if (uReflOn > 0.5) {
     vec2 ruv = vLkR.xy / vLkR.w + (normal.xy - nonPerturbedNormal.xy) * 0.035;
     float rr = roughnessFactor;
-    vec3 rc = min(textureLod(tRefl, ruv, rr * 6.0).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
+    vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
     float fr = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
     outgoingLight = outgoingLight * (1.0 - s * 0.5) + rc * s;
   }
+  outgoingLight += vec3(0.12, 1.3, 1.15) * (lkFlow * 1.6 + lkSeam * 0.02 * step(0.001, uSeam)); // 每条缝都有暗青色灯带，部分缝里再跑光脉冲
   #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => 'floorLook';
@@ -224,6 +234,28 @@ void main() {
   vec4 L;
   L = layer(vW, rd, 620.0, 64.0, -40.0, 210.0, 3.0, 0.0011 * uFogK); c = mix(c, L.rgb, L.a);
   L = layer(vW, rd, 240.0, 42.0, -110.0, 95.0, 1.0, 0.0022 * uFogK); c = mix(c, L.rgb, L.a);
+  if (uRain > 0.5) {
+    float dn = max(dot(rd, -vN), 1e-3);
+    // 全息广告塔：远处城市里的青色光柱 + 楼体上的巨幅滚动广告屏
+    { vec3 p = vW + rd * (430.0 / dn); float u = dot(p, vT);
+      float du = abs(mod(u + 300.0, 900.0) - 450.0);
+      float pill = (exp(-du / 3.5) * 1.3 + exp(-du / 28.0) * 0.22) * smoothstep(520.0, 60.0, p.y) * step(-60.0, p.y);
+      c += uAcc * pill * (0.85 + 0.15 * sin(uTime * 2.3 + p.y * 0.05));
+      float bu = mod(u + 700.0, 1300.0) - 650.0;
+      float board = step(abs(bu), 26.0) * step(abs(p.y - 120.0), 30.0);
+      vec3 ad = mix(vec3(1.6, 0.35, 0.9), uAcc, step(0.5, fract(uTime * 0.08))) * (0.55 + 0.45 * sin(p.y * 0.5 - uTime * 2.5)) * (0.7 + 0.3 * step(0.5, fract(bu * 0.12)));
+      c = mix(c, ad * 0.5, board * 0.9); }
+    // 飞行器：几条航道上的车灯（前白后红）+ 淡淡的尾迹
+    { vec3 p = vW + rd * (170.0 / dn); float u = dot(p, vT);
+      for (int i = 0; i < 6; i++) {
+        float fi = float(i), ly = 25.0 + fi * 16.0 + h1(fi * 4.1) * 8.0, sp = (h1(fi * 2.7) - 0.5) * 90.0, dir = sign(sp);
+        float x = mod(uTime * sp + h1(fi * 9.3) * 1600.0, 1600.0) - 800.0;
+        float du = mod(u - x + 800.0, 1600.0) - 800.0, dy = p.y - ly;
+        float head = exp(-(du * du + dy * dy * 4.0) * 0.6), tail = exp(-((du + dir * 2.4) * (du + dir * 2.4) + dy * dy * 4.0) * 0.8);
+        float trail = exp(-dy * dy * 3.0) * smoothstep(0.0, -40.0, du * dir) * smoothstep(-60.0, -40.0, du * dir) * 0.05;
+        c += vec3(2.2, 2.4, 2.5) * head + vec3(2.5, 0.2, 0.15) * tail + uAcc * trail;
+      } }
+  }
   L = layer(vW, rd, 90.0, 30.0, -160.0, 15.0, 2.0, 0.004 * uFogK); c = mix(c, L.rgb, L.a);
   if (uRain > 0.5) {
     // 远处的雨丝
@@ -255,7 +287,7 @@ export function windowMat(theme = 'solstice') {
   WINS.push(m); if (WINS.length > 3) WINS.shift();
   return m;
 }
-export function tickLook(dt) { LU.uTime.value += dt; for (const m of WINS) m.uniforms.uTime.value += dt; }
+export function tickLook(dt) { LU.uTime.value += dt; for (const m of WINS) m.uniforms.uTime.value += dt; for (const f of ANIM) f(LU.uTime.value); }
 
 // ---------- 柔光光束：在光柱贴片上叠缓慢飘动的灰尘噪声；侧对（看成一条线）和贴脸时淡出，避免硬边 ----------
 export function beamLook(mat) {
@@ -273,4 +305,102 @@ export function beamLook(mat) {
   };
   mat.customProgramCacheKey = () => 'beamLook';
   return mat;
+}
+
+// ---------- 动画回调（机械臂等）：每局重建场景时清空 ----------
+export const ANIM = [];
+const HIDE = [];
+export const regHide = m => HIDE.push(m);           // 不进地面倒影的物体（贴地的玻璃冷却池）
+export const takeHide = () => HIDE.splice(0);
+export function resetLook() { ANIM.length = 0; HIDE.length = 0; }
+export function tickAnim(t) { for (const f of ANIM) f(t); }
+
+// ---------- 全息投影：顶点里自转 + 上下浮动；片元里菲涅尔轮廓 + 扫描线 + 闪烁，叠加混合 ----------
+export function holoMat(color = 0x45f0dc, spin = 0.6, k = 1, land = false) {
+  return new THREE.ShaderMaterial({
+    defines: land ? { LAND: 1 } : {},
+    uniforms: { uTime: LU.uTime, uCol: { value: new THREE.Color(color).multiplyScalar(k) }, uSpin: { value: spin } },
+    vertexShader: `uniform float uTime, uSpin; varying vec3 vWP, vWN, vLP;
+void main() {
+  vLP = position;
+  float a = uTime * uSpin, c = cos(a), s = sin(a);
+  vec3 p = position; p.xz = mat2(c, -s, s, c) * p.xz; p.y += sin(uTime * 1.3) * 0.025 * step(0.001, abs(uSpin));
+  vec3 n = normal; n.xz = mat2(c, -s, s, c) * n.xz;
+  vec4 w = modelMatrix * vec4(p, 1.0); vWP = w.xyz; vWN = normalize(mat3(modelMatrix) * n);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`,
+    fragmentShader: `uniform float uTime; uniform vec3 uCol; varying vec3 vWP, vWN, vLP;
+void main() {
+  vec3 v = normalize(cameraPosition - vWP);
+  float fr = pow(1.0 - abs(dot(normalize(vWN), v)), 2.0);
+  float scan = 0.55 + 0.45 * step(0.45, fract(vWP.y * 38.0 - uTime * 1.6));
+  float fl = 0.82 + 0.18 * sin(uTime * 31.0 + sin(uTime * 2.7) * 6.0);
+  float glitch = step(0.985, fract(sin(floor(uTime * 9.0) * 12.9898) * 43758.5)) * 0.6;
+  float k = 0.22 + fr * 1.5;
+#ifdef LAND
+  // 程序化“大陆”：球面上低频噪声取阈值，大陆更亮，海洋几乎透明
+  vec3 q = normalize(vLP) * 2.3;
+  float n = sin(q.x * 1.7 + sin(q.y * 2.3)) * sin(q.y * 1.9 + sin(q.z * 1.6)) * sin(q.z * 1.4 + sin(q.x * 2.1) + 0.7);
+  k = 0.05 + fr * 1.2 + smoothstep(0.02, 0.12, n) * 0.9;
+#endif
+  gl_FragColor = vec4(uCol * k * scan * (fl - glitch), 1.0);
+}`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+}
+
+// ---------- 液冷舱里的冷却液：竖向渐变 + 上浮气泡 ----------
+export function liquidMat() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: LU.uTime },
+    vertexShader: `varying vec3 vL, vWP, vWN; void main() { vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vWP = w.xyz; vWN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uTime; varying vec3 vL, vWP, vWN;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  float ang = atan(vL.z, vL.x) / 6.2832 + 0.5;
+  vec2 g = vec2(ang * 18.0, vL.y * 9.0 - uTime * (0.9 + 0.5 * h2(vec2(floor(ang * 18.0), 1.0)))), gi = floor(g), gf = fract(g) - 0.5;
+  float r = h2(gi) * 0.2, b = smoothstep(r, r - 0.06, length(gf + (vec2(h2(gi + 2.3), h2(gi + 5.1)) - 0.5) * 0.4)) * step(0.55, h2(gi + 9.0));
+  float y = clamp(vL.y / 1.6 + 0.5, 0.0, 1.0);
+  vec3 c = mix(vec3(0.015, 0.2, 0.22), vec3(0.04, 0.5, 0.48), y) * (0.7 + 0.3 * sin(vL.y * 6.0 + uTime * 1.5));
+  float fr = pow(1.0 - abs(dot(normalize(vWN), normalize(cameraPosition - vWP))), 2.0);
+  c += vec3(0.5, 1.2, 1.1) * b * 0.9 + vec3(0.1, 0.6, 0.55) * fr * 0.4;
+  gl_FragColor = vec4(c, 0.35 + b * 0.5 + fr * 0.3);
+  #include <colorspace_fragment>
+}`,
+    transparent: true, depthWrite: false,
+  });
+}
+
+// ---------- 玻璃地板下的冷却池：视差内部映射（射线打到池底的管道和发光液体），表面叠地面倒影 ----------
+export function poolMat(depth = 0.9) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: LU.uTime, tRefl: LU.tRefl, uReflMat: LU.uReflMat, uReflOn: LU.uReflOn, uDepth: { value: depth } },
+    vertexShader: `uniform mat4 uReflMat; varying vec3 vWP; varying vec4 vR; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWP = w.xyz; vR = uReflMat * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uTime, uDepth, uReflOn; uniform sampler2D tRefl; varying vec3 vWP; varying vec4 vR;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  vec3 V = normalize(vWP - cameraPosition);
+  float wav = sin(vWP.x * 3.1 + uTime * 0.9) * sin(vWP.z * 2.7 - uTime * 0.7);
+  vec3 rd = normalize(V + vec3(wav * 0.015, 0.0, wav * 0.015));
+  float t = uDepth / max(-rd.y, 0.05);
+  vec3 B = vWP + rd * t;
+  // 池底：横向冷却管 + 网格地板 + 焦散光斑
+  // 管道：截面当圆柱打光（顶部高光、两侧变暗），管道之间是发光的冷却液
+  float pc = (fract(B.z * 0.9) - 0.5) / 0.9, pr = 0.16, pin = 1.0 - smoothstep(pr - 0.01, pr, abs(pc));
+  float sh = sqrt(max(0.0, 1.0 - (pc / pr) * (pc / pr)));
+  float band = step(0.93, fract(B.x * 0.8)) * pin;
+  float ca = sin(B.x * 6.0 + uTime * 1.3 + sin(B.z * 5.0 - uTime)) * sin(B.z * 6.5 - uTime * 1.1 + sin(B.x * 4.0 + uTime * 0.7));
+  vec3 liq = vec3(0.01, 0.06, 0.065) + vec3(0.02, 0.22, 0.2) * smoothstep(0.4, 1.0, ca) + vec3(0.03, 0.35, 0.32) * (1.0 - smoothstep(0.0, 0.06, abs(abs(pc) - pr - 0.02)));
+  vec3 pipeC = vec3(0.03, 0.045, 0.05) * (0.3 + sh) + vec3(0.12, 0.2, 0.2) * pow(sh, 12.0) + vec3(0.1, 0.9, 0.8) * band * 0.5;
+  vec3 bot = mix(liq, pipeC, pin);
+  vec3 c = bot * exp(-t * 0.5) + vec3(0.004, 0.02, 0.022) * (1.0 - exp(-t * 0.5));
+  // 玻璃面板分格（1 米）
+  vec2 sd = abs(fract(vWP.xz + 0.5) - 0.5); float seam = 1.0 - smoothstep(0.004, 0.012, min(sd.x, sd.y));
+  float fr = 0.06 + 0.9 * pow(1.0 - max(-V.y, 0.0), 5.0);
+  if (uReflOn > 0.5) c = mix(c, min(texture2D(tRefl, vR.xy / vR.w + wav * 0.004).rgb, vec3(1.6)), fr);
+  c = mix(c, vec3(0.01, 0.015, 0.016), seam * 0.85);
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+  });
 }
