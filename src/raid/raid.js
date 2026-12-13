@@ -1,8 +1,11 @@
 // 一局游戏：移动、射击、搜刮、撤离
 import * as THREE from 'three';
-import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY } from '../data.js';
+import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY, RECOIL_PATTERN, RECOIL_RECOVER, FLINCH, MAPS } from '../data.js';
 import { generate, CELL, N, WALL_H, rayGrid, hasLOS, roomAt } from './map.js';
-import { buildScene } from './render.js';
+import { buildScene, lightPool } from './render.js';
+import { qOf } from '../quality.js';
+import { Viewmodel } from './viewmodel.js';
+import { Particles, Decals, Shells } from './fx.js';
 import { moveCircle, rayBox } from './physics.js';
 import { Enemy } from './enemy.js';
 import { keys, mouse, pressed } from '../input.js';
@@ -13,14 +16,24 @@ import * as SFX from '../audio.js';
 const EYE = 1.62, EYE_C = 1.08, R = 0.34;
 
 export class Raid {
-  constructor(app) {
-    this.app = app; this.hud = app.hud; this.lo = app.profile.loadout;
+  constructor(app, mapId = 'solstice') {
+    this.app = app; this.hud = app.hud; this.lo = app.profile.loadout; this.mapId = mapId;
+    const MDEF = MAPS[mapId] || MAPS.solstice;
     this.seed = (Math.random() * 1e9) | 0;
-    this.map = generate(this.seed);
+    this.map = generate(this.seed, mapId);
     this.objs = buildScene(this.map, app.renderer); this.scene = this.objs.scene;
+    this.setLights(qOf(app.settings).lights);
     this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.05, 120);
     this.scene.add(this.camera);
     this.baseFov = 74;
+    // 枪模单独一层（见 viewmodel.js）：先画世界再清深度画枪，枪不会插进墙里
+    this.vmx = new Viewmodel(app.renderer); this.vmx.setTheme(mapId); this.vmCam = this.vmx.cam;
+    // 特效：硝烟/尘土/血雾（普通混合）、火花（叠加发光）、弹孔、抛壳
+    this.puffs = new Particles(this.scene, 360, false); this.glow = new Particles(this.scene, 220, true);
+    this.decals = new Decals(this.scene);
+    this.shells = new Shells(this.scene, this.map, (cal, p) => { const r = this.rel(p.x, p.z); SFX.tinkle(cal, r.dist, r.pan); });
+    this.mLight = new THREE.PointLight(0xffb060, 0, 9, 2); this.scene.add(this.mLight); // 枪口火光照亮周围（常驻、平时亮度为 0，避免着色器重编译）
+    this.shake = 0; this.sched = []; this.relPrev = 0;
 
     const sp = this.map.spawn;
     this.player = { x: (sp.x + 0.5) * CELL, z: (sp.y + 0.5) * CELL, yaw: Math.random() * 6.28, pitch: 0, hp: 100, stamina: 100, crouch: false, sprinting: false, moving: false, dead: false, bob: 0, eye: EYE };
@@ -28,7 +41,7 @@ export class Raid {
     this.kills = 0; this.dmgDealt = 0; this.shots = 0; this.hits = 0; this.killList = [];
     this.active = this.lo.primary ? 'primary' : 'sidearm';
     this.fireT = 0; this.reloadT = 0; this.reloadDur = 1; this.healT = 0; this.healDur = 1; this.healItem = null;
-    this.recoil = 0; this.recoilYaw = 0; this.bloom = 0; this.ads = false; this.adsK = 0; this.kick = 0;
+    this.recAcc = 0; this.sprayN = 0; this.lastShot = -9; this.bloom = 0; this.ads = false; this.adsK = 0; this.mdx = 0; this.mdy = 0; this.reloadEmpty = false;
     this.extractT = 0; this.effects = []; this.loot = null; this.searchT = 0; this.ended = false;
 
     // 容器
@@ -38,23 +51,32 @@ export class Raid {
     // 敌人
     this.enemies = [];
     const far = this.map.floorCells.filter(c => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 26);
-    const count = 11;
+    const count = MDEF.enemies || 11;
     for (let i = 0; i < count && far.length; i++) {
       const c = far.splice(Math.floor(Math.random() * far.length), 1)[0];
       const room = roomAt(this.map, (c.x + 0.5) * CELL, (c.y + 0.5) * CELL);
-      let type = Math.random() < 0.55 ? 'guard' : 'merc';
-      if (room && (room.type === 'vault' || room.type === 'security' || room.type === 'suite') && Math.random() < 0.7) type = 'elite';
-      this.enemies.push(new Enemy(this, type, (c.x + 0.5) * CELL, (c.y + 0.5) * CELL));
+      let type = Math.random() < (mapId === 'matrix' ? 0.35 : 0.55) ? 'guard' : 'merc';
+      if (room && (room.type === 'vault' || room.type === 'security' || room.type === 'suite' || room.type === 'dome' || room.type === 'server') && Math.random() < 0.72) type = 'elite';
+      this.enemies.push(new Enemy(this, type, (c.x + 0.5) * CELL, (c.y + 0.5) * CELL, mapId));
     }
 
     this.buildViewmodel();
     this.hud.bakeMap(this.map);
     const act = this.map.extracts.filter(e => e.active).map(e => e.name).join(' / ');
-    this.hud.banner(`<span>至日酒店 · 47F · 本局开放撤离点</span><b>${act}</b>`, 'big', 5);
+    this.hud.banner(`<span>${MDEF.name} · 本局开放撤离点</span><b>${act}</b>`, 'big', 5);
     this.spotT = 0;
   }
 
   // ---------- 工具 ----------
+  // 同时点亮的灯数（画质档位）；灯少时用天光补一点亮度
+  setLights(n) {
+    if (this.pool) this.pool.dispose();
+    this.pool = lightPool(this.scene, this.objs.anchors, n); this.objs.hemi.intensity = 1.1 + Math.max(0, 10 - n) * 0.05;
+    if (this.player) this.pool.update(this.player.x, this.player.z);
+  }
+  // 某点相对玩家的距离和左右声像
+  rel(x, z) { const P = this.player, ang = Math.atan2(x - P.x, z - P.z) - P.yaw; return { dist: Math.hypot(x - P.x, z - P.z), pan: Math.sin(-ang) * -0.9 }; }
+  later(t, fn) { this.sched.push({ t, fn }); }
   itemName(it) { return ITEMS[it.key].name; }
   grids() { const g = [this.lo.pockets]; const b = bagGrid(this.lo.backpack); if (b) g.push(b); return g; }
   curWeapon() { const it = this.lo[this.active]; return it ? { item: it, W: WEAPONS[ITEMS[it.key].weapon], slot: this.active } : null; }
@@ -69,34 +91,26 @@ export class Raid {
     return s;
   }
   noise(x, z, radius, loud) {
-    for (const e of this.enemies) { if (e.dead) continue; const d = Math.hypot(e.x - x, e.z - z); if (d < radius && (d < radius * 0.55 || hasLOS(this.map, e.x, e.z, x, z))) e.hearNoise(x, z, loud); }
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (d >= radius) continue;
+      if (hasLOS(this.map, e.x, e.z, x, z)) e.hearNoise(x, z, loud, false);
+      else if (radius > 5 && d < Math.min(radius * 0.38, loud ? 14 : 8)) e.hearNoise(x, z, loud, true);
+    }
   }
-  alert(src) { this.noise(src.x, src.z, 14, false); }
+  alert(src) { this.noise(src.x, src.z, 10, false); }
 
   // ---------- 第一人称枪模 ----------
   buildViewmodel() {
-    if (this.vm) this.camera.remove(this.vm);
-    const w = this.curWeapon(); const g = new THREE.Group(); this.vm = g;
-    if (!w) { this.camera.add(g); return; }
-    const k = ITEMS[w.item.key].weapon;
-    const len = { p9: 0.26, vesper: 0.48, halcyon: 0.7, breaker: 0.72, marrow: 0.86 }[k];
-    const m = c => new THREE.MeshLambertMaterial({ color: c });
-    const add = (w_, h, d, c, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w_, h, d), m(c)); b.position.set(x, y, z); g.add(b); return b; };
-    add(0.06, 0.09, len, 0x1d1c1b, 0, 0, -len / 2);
-    add(0.05, 0.13, 0.07, 0x262422, 0, -0.1, -0.04);
-    if (k !== 'p9') { add(0.05, 0.07, 0.22, 0x2b2622, 0, -0.01, 0.12); add(0.045, 0.14, 0.06, 0x111, 0, -0.11, -len * 0.42); }
-    if (k === 'halcyon' || k === 'marrow') add(0.04, 0.05, 0.16, 0x0d0d0d, 0, 0.075, -len * 0.45);
-    if (k === 'marrow') add(0.05, 0.05, 0.05, 0x55a0ff, 0, 0.075, -len * 0.37);
-    add(0.02, 0.02, 0.06, 0xc79a4a, 0, 0.055, -len + 0.03);
-    // 手
-    add(0.07, 0.07, 0.2, 0xb88a6a, 0.02, -0.11, 0.05);
-    if (k !== 'p9') add(0.07, 0.06, 0.18, 0xb88a6a, -0.02, -0.07, -len * 0.62);
-    const fl = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd38a })); fl.position.set(0, 0, -len - 0.05); fl.visible = false; g.add(fl);
-    const pl = new THREE.PointLight(0xffb060, 0, 6); pl.position.copy(fl.position); g.add(pl);
-    this.vmFlash = fl; this.vmLight = pl; this.vmLen = len;
-    this.camera.add(g);
-    this.fireT = 0.25;
+    const w = this.curWeapon();
+    this.vmx.set(w ? ITEMS[w.item.key].weapon : null);
+    this.vm = this.vmx.gun ? this.vmx.root : null;
+    this.fireT = w ? w.W.draw : 0.25; // 举枪过程中不能开火
+    if (w) SFX.foley('draw');
   }
+
+  // 先画世界，再画枪模（带瞄准镜时先渲染镜内画面）
 
   onGearChanged() {
     if (!this.lo[this.active]) this.active = this.lo.primary ? 'primary' : 'sidearm';
@@ -115,11 +129,13 @@ export class Raid {
     this.elapsed += dt; this.timeLeft -= dt;
     if (this.timeLeft <= 0) { this.finish('mia'); return; }
 
+    this.mdx = this.mdy = 0;
     if (inputOn && !P.dead) this.controls(dt); else { P.moving = false; P.sprinting = false; this.ads = false; }
-    this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
+    const cw = this.curWeapon();
+    this.adsK = Math.max(0, Math.min(1, this.adsK + (this.ads ? 1 : -1) * dt / (cw ? cw.W.adsTime : 0.25)));
     this.bloom = Math.max(0, this.bloom - dt * 0.09);
-    const rr = Math.min(1, dt * 7); const back = this.recoil * rr; this.recoil -= back; P.pitch -= back * 0.55; // 后坐力部分回正
-    this.kick *= Math.max(0, 1 - dt * 14);
+    // 混合式后坐力：停火后把一部分上跳自动拉回来
+    if (this.elapsed - this.lastShot > 0.09 && this.recAcc > 0) { const back = this.recAcc * Math.min(1, dt * RECOIL_RECOVER); this.recAcc -= back; P.pitch -= back; }
 
     for (const e of this.enemies) e.update(dt);
     this.updateSpotting(dt);
@@ -134,8 +150,10 @@ export class Raid {
 
   controls(dt) {
     const P = this.player;
-    const sens = 0.0022 * (this.app.settings.sens || 1) * (1 - this.adsK * 0.45) / (this.adsK > 0.5 && this.curWeapon()?.W.zoom > 2 ? 2.2 : 1);
+    const sens = 0.0022 * (this.app.settings.sens || 1) * (1 - this.adsK * 0.45) / (this.adsK > 0.5 && this.curWeapon()?.W.scope ? this.curWeapon().W.scope * 0.55 : 1);
     P.yaw -= mouse.dx * sens; P.pitch -= mouse.dy * sens; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch));
+    if (mouse.dy > 0) this.recAcc = Math.max(0, this.recAcc - mouse.dy * sens); // 玩家自己压枪时不再重复回正
+    this.mdx = mouse.dx; this.mdy = mouse.dy;
 
     if (pressed.has('KeyC') || pressed.has('ControlLeft')) P.crouch = !P.crouch;
     if (pressed.has('Digit1')) this.switchTo('primary');
@@ -147,9 +165,19 @@ export class Raid {
     if (keys.has('KeyW')) fz -= 1; if (keys.has('KeyS')) fz += 1; if (keys.has('KeyA')) fx -= 1; if (keys.has('KeyD')) fx += 1;
     const len = Math.hypot(fx, fz);
     P.moving = len > 0;
-    const wantSprint = keys.has('ShiftLeft') && fz < 0 && P.stamina > 3 && !this.ads && this.healT <= 0;
-    P.sprinting = wantSprint && P.moving; if (P.sprinting) P.crouch = false;
-    P.stamina = Math.max(0, Math.min(100, P.stamina + (P.sprinting ? -17 : 11) * dt));
+    const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const wantSprint = shift && fz < 0 && !P.exhausted && P.stamina > 0.5 && !this.ads && this.healT <= 0;
+    P.sprinting = wantSprint && P.moving;
+    if (P.sprinting) {
+      P.crouch = false;
+      P.stamina = Math.max(0, P.stamina - 17 * dt);
+      P.staminaDelay = 0.65;
+      if (P.stamina <= 0.5) P.exhausted = true;
+    } else {
+      if ((P.staminaDelay || 0) > 0) P.staminaDelay -= dt;
+      else P.stamina = Math.min(100, P.stamina + 14 * dt);
+      if (P.exhausted && P.stamina >= 22) P.exhausted = false;
+    }
     let speed = P.sprinting ? 6.1 : P.crouch ? 1.9 : 3.7; if (this.ads) speed *= 0.62; if (this.healT > 0) speed *= 0.5;
     if (len) {
       fx /= len; fz /= len;
@@ -157,7 +185,7 @@ export class Raid {
       const wx = fx * c + fz * s, wz = -fx * s + fz * c;
       moveCircle(this.map, P, wx * speed * dt, wz * speed * dt, R);
       const prevB = P.bob; P.bob += speed * dt * 1.9;
-      if (Math.floor(prevB / Math.PI) !== Math.floor(P.bob / Math.PI)) { SFX.step(0, 0); if (P.sprinting) this.noise(P.x, P.z, 10); else if (!P.crouch) this.noise(P.x, P.z, 4.5); }
+      if (Math.floor(prevB / Math.PI) !== Math.floor(P.bob / Math.PI)) { SFX.step(0, 0); if (P.sprinting) this.noise(P.x, P.z, 9, false); else if (!P.crouch) this.noise(P.x, P.z, 4, false); }
     }
     P.eye += ((P.crouch ? EYE_C : EYE) - P.eye) * Math.min(1, dt * 10);
 
@@ -165,7 +193,7 @@ export class Raid {
     const w = this.curWeapon();
     if (w) {
       this.fireT -= dt;
-      if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.finishReload(); }
+      if (this.reloadT > 0) { this.reloadT -= dt; this.reloadFoley(); if (this.reloadT <= 0) this.finishReload(); }
       const trig = w.W.auto ? mouse.down : mouse.pressed;
       if (trig && this.fireT <= 0 && this.reloadT <= 0 && !P.sprinting) {
         if (this.healT > 0) this.cancelHeal();
@@ -180,7 +208,17 @@ export class Raid {
     const w = this.curWeapon(); if (!w || this.reloadT > 0) return;
     if (w.item.mag >= w.W.mag) return;
     if (this.reserve() <= 0) { this.hud.banner('<b>背包里没有对应弹药</b>', 'warn', 1.4); return; }
-    this.cancelHeal(); this.reloadDur = this.reloadT = w.W.reload; SFX.reload();
+    this.reloadEmpty = w.item.mag === 0;
+    this.cancelHeal(); this.reloadDur = this.reloadT = this.reloadEmpty ? w.W.reloadEmpty : w.W.reload; this.relPrev = 0; SFX.reload();
+  }
+  // 换弹各个时间点的机械声，时间点和 viewmodel.js 里的换弹动作对齐
+  reloadFoley() {
+    const w = this.curWeapon(); if (!w) return;
+    const p = 1 - this.reloadT / this.reloadDur, a = this.relPrev; this.relPrev = p;
+    const at = (x, k) => { if (a < x && p >= x) SFX.foley(k); };
+    if (w.W.caliber === '12g') { for (let i = 0; i < 4; i++) at(0.2 + i * 0.17, 'shellIn'); if (this.reloadEmpty) { at(0.86, 'pumpBack'); at(0.93, 'pumpFwd'); } return; }
+    at(0.22, 'magOut'); at(0.58, 'magIn'); at(0.64, 'slap');
+    if (this.reloadEmpty) { at(0.82, 'bolt'); }
   }
   finishReload() {
     const w = this.curWeapon(); if (!w) return;
@@ -190,11 +228,15 @@ export class Raid {
   fire(w) {
     const P = this.player, W = w.W;
     this.fireT = 60 / W.rpm; w.item.mag--; this.shots++;
-    SFX.shot(W.sound); this.noise(P.x, P.z, 52, true);
-    this.vmFlash.visible = true; this.vmLight.intensity = 14; this.flashT = 0.045;
-    this.kick = 1;
-    const kickA = W.recoil * (1 - this.adsK * 0.35) * (P.crouch ? 0.8 : 1);
-    P.pitch += kickA; this.recoil += kickA * 0.75; P.yaw += (Math.random() - 0.5) * kickA * 0.6;
+    SFX.shot(W.sound); this.noise(P.x, P.z, 30, true);
+    // 混合式后坐力：连射前 8 发按固定规律上跳（可以练习压枪），之后加随机左右偏移；一部分上跳停火后自动回正
+    if (this.elapsed - this.lastShot > 60 / W.rpm * 1.6 + 0.12) this.sprayN = 0;
+    const i = this.sprayN++, PAT = RECOIL_PATTERN, n = PAT.v.length;
+    const kickA = W.recoil * (1 - this.adsK * 0.3) * (P.crouch ? 0.8 : 1) * (i < n ? PAT.v[i] : PAT.v[n - 1]) * (0.93 + Math.random() * 0.14);
+    const side = i < n ? PAT.h[i] : (Math.random() - 0.5) * 2 * W.recoilH;
+    P.pitch += kickA; P.yaw -= kickA * side; this.recAcc += kickA * W.ret; this.lastShot = this.elapsed;
+    this.vmx.fire(this.adsK);
+    this.muzzleFx(W);
     this.bloom = Math.min(0.05, this.bloom + W.spread * 0.35);
 
     const cam = this.camera; cam.updateMatrixWorld();
@@ -208,9 +250,10 @@ export class Raid {
         const fall = Math.max(0.45, 1 - Math.max(0, res.t - W.range * 0.6) / W.range);
         const r = res.enemy.damage(W.dmg * fall * (0.92 + Math.random() * 0.16), res.head, P.x, P.z);
         this.dmgDealt += r.dmg; this.hits++;
-        SFX.hit(res.head); this.spark(res.point, res.head ? 0xffc247 : 0xff5533);
+        if (p === 0 || Math.random() < 0.3) { SFX.hit(res.head); SFX.impact('flesh'); }
+        this.blood(res.point, dir, res.head); res.enemy.stagger = res.head ? FLINCH.head : FLINCH.body;
         if (r.killed) { anyHit = 'kill'; this.onKill(res.enemy, res.head, w); } else if (anyHit !== 'kill') anyHit = res.head ? 'head' : 'body';
-      } else this.spark(res.point, 0xffd9a0, true);
+      } else this.impactFx(res.point, res.normal, p === 0 || Math.random() < 0.35);
       if (p === 0) this.tracer(o.clone().add(new THREE.Vector3(0, -0.06, 0)), res.point, 0xffd9a0);
     }
     if (anyHit) this.hud.hitmark(anyHit);
@@ -224,15 +267,26 @@ export class Raid {
     let enemy = null, head = false;
     for (const e of this.enemies) {
       if (e.dead) continue;
-      const tb = rayBox(o.x, o.y, o.z, d.x, d.y, d.z, e.x - 0.3, 0, e.z - 0.3, e.x + 0.3, 1.58, e.z + 0.3);
-      const th = rayBox(o.x, o.y, o.z, d.x, d.y, d.z, e.x - 0.17, 1.58, e.z - 0.17, e.x + 0.17, 1.98, e.z + 0.17);
+      const cy = 0.3 * e.m.ck; // 蹲下时命中框变矮
+      const tb = rayBox(o.x, o.y, o.z, d.x, d.y, d.z, e.x - 0.3, 0, e.z - 0.3, e.x + 0.3, 1.58 - cy, e.z + 0.3);
+      const th = rayBox(o.x, o.y, o.z, d.x, d.y, d.z, e.x - 0.17, 1.58 - cy, e.z - 0.17, e.x + 0.17, 1.98 - cy, e.z + 0.17);
       if (th >= 0 && th < t) { t = th; enemy = e; head = true; }
       if (tb >= 0 && tb < t) { t = tb; enemy = e; head = false; }
     }
-    return { t, enemy, head, point: o.clone().addScaledVector(d, t) };
+    const point = o.clone().addScaledVector(d, t);
+    // 命中面的法线：地面/天花板，否则看命中点离哪条格子边界最近
+    let normal;
+    if (point.y < 0.02) normal = new THREE.Vector3(0, 1, 0);
+    else if (point.y > WALL_H - 0.02) normal = new THREE.Vector3(0, -1, 0);
+    else {
+      const fx = point.x / CELL - Math.round(point.x / CELL), fz = point.z / CELL - Math.round(point.z / CELL);
+      normal = Math.abs(fx) < Math.abs(fz) ? new THREE.Vector3(-Math.sign(d.x), 0, 0) : new THREE.Vector3(0, 0, -Math.sign(d.z));
+    }
+    return { t, enemy, head, point, normal };
   }
 
   onKill(e, head, w) {
+    SFX.kill(head);
     this.kills++; this.killList.push(e.T.name);
     this.hud.feed(`<span class="you">你</span> <i>${ITEMS[w.item.key].short}</i> ${head ? '<b class="hs">爆头</b>' : ''} <span class="foe">${e.T.name}</span>`, 'me');
   }
@@ -241,11 +295,13 @@ export class Raid {
     const P = this.player;
     const ang = Math.atan2(e.x - P.x, e.z - P.z) - P.yaw; // 相对朝向
     SFX.shot(e.W.sound, Math.sin(-ang) * -0.9, dist);
-    this.noise(e.x, e.z, 20, false);
+    this.noise(e.x, e.z, 11, false);
     const from = new THREE.Vector3(e.x + Math.sin(e.yaw) * 0.9, 1.4, e.z + Math.cos(e.yaw) * 0.9);
     const to = new THREE.Vector3(P.x, P.eye - 0.3, P.z);
     if (!hit) { to.x += (Math.random() - 0.5) * 2.4; to.y += (Math.random() - 0.4) * 1.2; to.z += (Math.random() - 0.5) * 2.4; }
     this.tracer(from, to, 0xff8855);
+    this.flashAt(from, 0.5);
+    if (!hit && dist > 4 && Math.random() < 0.55) SFX.whiz(Math.sin(-(Math.atan2(e.x - P.x, e.z - P.z) - P.yaw)) * -0.9);
     if (!hit || P.dead) return;
     let dmg = e.W.dmg * (0.85 + Math.random() * 0.25) * (e.W.pellets > 1 ? 3 : 1);
     const head = Math.random() < 0.1;
@@ -253,7 +309,8 @@ export class Raid {
     const ar = this.lo.armor;
     if (ar && !head && ar.dur > 0) { const A = ITEMS[ar.key].armor; const cut = dmg * A.cut * Math.min(1, 0.4 + ar.dur / A.dur); dmg -= cut; ar.dur = Math.max(0, ar.dur - cut * 0.4); }
     P.hp -= dmg; SFX.hurt(); this.cancelHeal();
-    this.hud.damageFrom(-Math.atan2(e.x - P.x, e.z - P.z) + P.yaw + Math.PI);
+    this.shake = Math.min(1.2, this.shake + dmg / 30); if (dmg > 28) SFX.ring(Math.min(1, dmg / 50));
+    this.hud.damageFrom(e.x, e.z, dmg);
     P.pitch += 0.02; P.yaw += (Math.random() - 0.5) * 0.03;
     if (P.hp <= 0) { P.dead = true; this.killer = e; this.finish('dead'); }
   }
@@ -393,10 +450,36 @@ export class Raid {
     m.position.copy(a.clone().lerp(b, 0.55));
     this.scene.add(m); this.effects.push({ m, life: 0.06, t: 0.06 });
   }
-  spark(p, color, wall) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(wall ? 0.05 : 0.08, 5, 4), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.copy(p); this.scene.add(m); this.effects.push({ m, life: 0.12, t: 0.12, grow: true });
-    if (wall) { const dec = new THREE.Mesh(new THREE.SphereGeometry(0.035, 4, 3), new THREE.MeshBasicMaterial({ color: 0x140c08 })); dec.position.copy(p); this.scene.add(dec); this.effects.push({ m: dec, life: 8, t: 8 }); }
+  // 枪口：火光、硝烟、抛壳
+  muzzleFx(W) {
+    const cam = this.camera, q = cam.quaternion, o = cam.getWorldPosition(new THREE.Vector3());
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q), r = new THREE.Vector3(1, 0, 0).applyQuaternion(q), u = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const hip = 1 - this.adsK, len = W.caliber === '9mm' ? 0.45 : 0.75;
+    const m = o.clone().addScaledVector(f, len).addScaledVector(r, 0.1 * hip).addScaledVector(u, -0.07 - 0.04 * hip);
+    this.flashAt(m, 1);
+    const n = W.pellets > 1 ? 6 : 3;
+    for (let i = 0; i < n; i++) this.puffs.emit(m, f.clone().multiplyScalar(0.4 + Math.random() * 0.9).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.3)),
+      { life: 1 + Math.random() * 0.8, s0: 0.05, s1: 0.35 + Math.random() * 0.35, c: [0.62, 0.6, 0.58], a: 0.22, grav: -0.12, drag: 1.6 });
+    const eject = () => {
+      const e = o.clone().addScaledVector(f, 0.3).addScaledVector(r, 0.08 + 0.05 * hip).addScaledVector(u, -0.06);
+      const v = r.clone().multiplyScalar(1.6 + Math.random() * 0.8).addScaledVector(u, 1.4 + Math.random() * 0.6).addScaledVector(f, -0.3 + Math.random() * 0.4);
+      this.shells.spawn(W.caliber, e, v);
+    };
+    if (W.caliber === '12g') { this.later(0.12, () => SFX.foley('pumpBack')); this.later(0.2, eject); this.later(0.33, () => SFX.foley('pumpFwd')); } else eject();
+  }
+  flashAt(p, k) { this.mLight.position.copy(p); this.mLight.intensity = 6 * k; this.mFlashT = 0.05; }
+  // 子弹打在墙上：弹孔、火花、碎屑
+  impactFx(p, n, sound) {
+    this.decals.add(p, n, 0.06 + Math.random() * 0.03);
+    const rnd = () => new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+    for (let i = 0; i < 5; i++) this.glow.emit(p, n.clone().multiplyScalar(2 + Math.random() * 2).add(rnd().multiplyScalar(3)), { life: 0.18 + Math.random() * 0.15, s0: 0.025, s1: 0.01, c: [1, 0.7, 0.35], grav: 9.8 });
+    for (let i = 0; i < 3; i++) this.puffs.emit(p, n.clone().multiplyScalar(0.5 + Math.random() * 0.6).add(rnd().multiplyScalar(0.4)), { life: 0.7 + Math.random() * 0.5, s0: 0.06, s1: 0.4, c: [0.55, 0.49, 0.42], a: 0.45, grav: 0.4, drag: 2.5 });
+    if (sound) { const r = this.rel(p.x, p.z); SFX.impact('wall', r.dist, r.pan); }
+  }
+  // 打中人：血雾
+  blood(p, dir, head) {
+    for (let i = 0; i < (head ? 9 : 6); i++) this.puffs.emit(p, dir.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5)),
+      { life: 0.35 + Math.random() * 0.3, s0: 0.04, s1: head ? 0.3 : 0.22, c: [0.42, 0.03, 0.02], a: 0.85, grav: 3, drag: 3 });
   }
   updateEffects(dt) {
     for (let i = this.effects.length - 1; i >= 0; i--) {
@@ -405,34 +488,39 @@ export class Raid {
       if (f.m.material.transparent) f.m.material.opacity = Math.max(0, f.t / f.life);
       if (f.t <= 0) { this.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); this.effects.splice(i, 1); }
     }
-    if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) { this.vmFlash.visible = false; this.vmLight.intensity = 0; } }
     for (const c of this.containers) if (c.marker) c.marker.rotation.y += dt * 2;
+    const h = this.app.renderer.domElement.height;
+    this.pool.update(this.player.x, this.player.z);
+    this.puffs.update(dt, h); this.glow.update(dt, h); this.shells.update(dt);
+    if (this.mFlashT > 0) { this.mFlashT -= dt; if (this.mFlashT <= 0) this.mLight.intensity = 0; }
+    for (let i = this.sched.length - 1; i >= 0; i--) { const s = this.sched[i]; s.t -= dt; if (s.t <= 0) { this.sched.splice(i, 1); s.fn(); } }
   }
 
   updateCamera(dt) {
     const P = this.player, cam = this.camera;
-    const bobA = P.moving ? (P.sprinting ? 0.06 : 0.03) : 0;
-    cam.position.set(P.x, P.eye + Math.abs(Math.sin(P.bob)) * bobA, P.z);
+    const targetBobA = P.moving ? (P.sprinting ? 0.055 : 0.028) : 0;
+    P.bobA = (P.bobA || 0) + (targetBobA - (P.bobA || 0)) * Math.min(1, dt * 10);
+    cam.position.set(P.x, P.eye + Math.abs(Math.sin(P.bob)) * P.bobA, P.z);
     cam.rotation.order = 'YXZ'; cam.rotation.set(P.pitch, P.yaw, 0);
+    if (this.shake > 0) { // 被击中时镜头抖动
+      const k = this.shake * this.shake * 0.02, t = this.elapsed * 38;
+      cam.rotation.x += Math.sin(t) * k; cam.rotation.y += Math.sin(t * 1.3 + 1) * k; cam.rotation.z = Math.sin(t * 0.9 + 2) * k * 1.5;
+      this.shake = Math.max(0, this.shake - dt * 2.2);
+    }
     const w = this.curWeapon();
     const zoom = w ? w.W.zoom : 1;
-    const fov = this.baseFov / (1 + (zoom - 1) * this.adsK);
+    const e = this.adsK * this.adsK * (3 - 2 * this.adsK);
+    const fov = this.baseFov / (1 + (zoom - 1) * e);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (this.vm) {
-      const sway = P.moving ? Math.sin(P.bob) * 0.012 : 0;
-      const hip = [0.17, -0.19, -0.38], ads = [0, -0.075, -0.3];
-      const k = this.adsK;
-      let y = hip[1] * (1 - k) + ads[1] * k + Math.abs(sway) * 0.6 - (this.reloadT > 0 ? 0.12 : 0) - (this.healT > 0 ? 0.3 : 0) - (P.sprinting ? 0.05 : 0);
-      this.vm.position.set(hip[0] * (1 - k) + ads[0] * k + sway, y, hip[2] * (1 - k) + ads[2] * k + this.kick * 0.05);
-      this.vm.rotation.set(this.kick * 0.08 + (this.reloadT > 0 ? -0.4 : 0), P.sprinting ? 0.5 : 0, P.sprinting ? 0.25 : 0);
-      this.vm.visible = !(k > 0.9 && zoom > 2);
-    }
+    if (this.vm) this.vmx.update(dt, { adsK: this.adsK, moving: P.moving, sprinting: P.sprinting, crouch: P.crouch, bob: P.bob, mdx: this.mdx, mdy: this.mdy,
+      reloadP: this.reloadT > 0 ? 1 - this.reloadT / this.reloadDur : null, reloadEmpty: this.reloadEmpty, healing: this.healT > 0, empty: w && w.item.mag === 0 });
   }
 
   // 调试用：把玩家传送到某处
   teleport(x, z, yaw) { this.player.x = x; this.player.z = z; if (yaw != null) this.player.yaw = yaw; }
 
   dispose() {
+    this.vmx.dispose(); this.puffs.dispose(); this.glow.dispose(); this.decals.dispose(); this.shells.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
   }
 }

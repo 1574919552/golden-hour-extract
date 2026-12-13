@@ -1,6 +1,46 @@
 // 把关卡数据搭成 3D 场景。全部用代码生成，不依赖任何图片或模型文件。
 import * as THREE from 'three';
 import { CELL, N, WALL_H } from './map.js';
+import { heightField, normalTex, roughTex } from './proctex.js';
+import { floorMats, wallMat, ceilMat, cityCube, propMats, PROPS, decorate, bakeWorld } from './decor.js';
+
+// ---------- 环境反射：按主题生成并缓存 PMREM 环境贴图 ----------
+const ENV = {};
+export function getEnv(renderer, theme = 'solstice') {
+  if (ENV[theme]) return ENV[theme];
+  const isM = theme === 'matrix';
+  const s = new THREE.Scene();
+  const bm = (c, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide });
+  const room = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 20), bm(isM ? 0x0c1113 : 0x4a3020)); room.position.y = 3; s.add(room);
+  const panel = (w, h, c, k, x, y, z, ry = 0, rx = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); s.add(m); };
+  if (isM) {
+    for (const x of [-6, -2, 2, 6]) panel(3.4, 4.4, 0x94aeb2, 2.6, x, 3.2, -9.9);
+    panel(18, 1.1, 0xb8ced2, 2.8, 0, 1.2, -9.85);
+    panel(16, 4.5, 0x283a3d, 1.1, 9.9, 3, 0, -Math.PI / 2);
+    for (const z of [-4, 4]) panel(0.35, 6, 0x4de8dc, 2.8, 9.85, 3, z, -Math.PI / 2);
+    for (const x of [-5, 0, 5]) panel(1.0, 1.0, 0xcce0e2, 2.2, x, 6.9, 2, 0, Math.PI / 2);
+    panel(20, 20, 0x0b1012, 1, 0, -0.95, 0, 0, Math.PI / 2);
+  } else {
+    panel(18, 4, 0xffc478, 4.2, 0, 3, -9.9);
+    panel(18, 1.2, 0xffe6b8, 6, 0, 1.2, -9.85);
+    panel(6, 3, 0xffaa58, 2.0, 9.9, 3, 0, -Math.PI / 2);
+    for (const x of [-5, 0, 5]) panel(2.4, 2.4, 0xffebd0, 4.5, x, 6.9, 2, 0, Math.PI / 2);
+    panel(20, 20, 0x422d1e, 1, 0, -0.95, 0, 0, Math.PI / 2);
+  }
+  const pm = new THREE.PMREMGenerator(renderer);
+  ENV[theme] = pm.fromScene(s, 0.03).texture; pm.dispose();
+  s.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  return ENV[theme];
+}
+
+// 世界材质用的程序化细节贴图（共享）
+let WT = null;
+function worldTex() {
+  if (WT) return WT;
+  const n = 128, fine = heightField(n, { blur: 2 }), fib = heightField(n, { blur: 0 });
+  WT = { nFine: normalTex(fine, n, 1.2, 2), rHard: roughTex(fine, n, 0.38, 0.3, 2), nFib: normalTex(fib, n, 2.5, 3), rWall: roughTex(fine, n, 0.82, 0.2, 2) };
+  return WT;
+}
 
 function canvasTex(w, h, draw, rep = 1) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -12,107 +52,185 @@ function canvasTex(w, h, draw, rep = 1) {
 const noise = (ctx, w, h, a) => { const d = ctx.getImageData(0, 0, w, h); for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * a; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n; } ctx.putImageData(d, 0, 0); };
 
 export function buildScene(map, renderer) {
+  const theme = map.theme || 'solstice', isM = theme === 'matrix';
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x2a1810);
-  scene.fog = new THREE.Fog(0x3a2214, 14, 62);
-
-  const hemi = new THREE.HemisphereLight(0xffd6a8, 0x3b2618, 1.35); scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffa860, 1.5); sun.position.set(-40, 18, -25); scene.add(sun);
-  scene.add(new THREE.AmbientLight(0x6a4a3a, 0.5));
+  scene.background = new THREE.Color(isM ? 0x0d1517 : 0x281a12);
+  scene.fog = new THREE.Fog(isM ? 0x182528 : 0x3a2518, isM ? 10 : 18, isM ? 54 : 74);
 
   const S = N * CELL;
-  const objs = { scene, containers: [], extracts: [], dyn: [] };
+  scene.environment = getEnv(renderer, theme); scene.environmentIntensity = isM ? 1.1 : 0.9;
+  const hemi = new THREE.HemisphereLight(isM ? 0xa4bcc0 : 0xffe0b2, isM ? 0x1e2a2d : 0x1a110c, isM ? 0.78 : 0.65); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(isM ? 0xb2ced2 : 0xffae58, isM ? 1.55 : 1.75);
+  sun.position.set(S / 2 - 58, 12, S / 2 - 34);
+  sun.target.position.set(S / 2, 0, S / 2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.04;
+  Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 2, far: 145 });
+  scene.add(sun, sun.target);
+  scene.add(new THREE.AmbientLight(isM ? 0x203033 : 0x4a3224, isM ? 0.42 : 0.16));
+  const T = worldTex();
+  const anchors = []; // 灯位：只有离玩家最近的几盏真正点亮（见 lightPool）
+  const objs = { scene, containers: [], extracts: [], dyn: [], anchors, hemi };
+  map.colliders = [];
+  map.colGrid = Array.from({ length: N * N }, () => null);
+  const aoMats = [];
+  const addCol = (x0, z0, x1, z1, y1, tall) => {
+    const box = { x0, z0, x1, z1, y1, tall };
+    map.colliders.push(box);
+    const cx0 = Math.max(0, Math.floor(x0 / CELL)), cx1 = Math.min(N - 1, Math.floor(x1 / CELL));
+    const cy0 = Math.max(0, Math.floor(z0 / CELL)), cy1 = Math.min(N - 1, Math.floor(z1 / CELL));
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const idx = cy * N + cx;
+      if (!map.colGrid[idx]) map.colGrid[idx] = [];
+      map.colGrid[idx].push(box);
+    }
+    const sm = new THREE.Matrix4();
+    sm.compose(
+      new THREE.Vector3((x0 + x1) * 0.5, 0.006, (z0 + z1) * 0.5),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)),
+      new THREE.Vector3(Math.max(0.4, (x1 - x0) * 1.28), Math.max(0.4, (z1 - z0) * 1.28), 1),
+    );
+    aoMats.push(sm);
+  };
 
-  // ---------- 地面 ----------
-  const floorTex = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(0,0,0,.10)'; c.lineWidth = 2; c.strokeRect(1, 1, w - 2, h - 2); c.strokeStyle = 'rgba(0,0,0,.05)'; for (let i = 16; i < w; i += 32) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, h); c.stroke(); } noise(c, w, h, 22); });
+  // ---------- 地面：地毯 / 人字拼木地板 / 大理石 / 瓷砖 ----------
   const fGeo = new THREE.PlaneGeometry(CELL, CELL); fGeo.rotateX(-Math.PI / 2);
-  let nf = 0; for (let i = 0; i < N * N; i++) if (map.g[i] !== 1) nf++;
-  const floors = new THREE.InstancedMesh(fGeo, new THREE.MeshLambertMaterial({ map: floorTex }), nf);
-  const m4 = new THREE.Matrix4(), col = new THREE.Color();
-  let k = 0;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    if (map.g[y * N + x] === 1) continue;
-    m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); floors.setMatrixAt(k, m4);
-    col.setHex(map.floorCol[y * N + x]).multiplyScalar(0.92 + ((x * 7 + y * 13) % 5) * 0.02); floors.setColorAt(k, col); k++;
+  const m4 = new THREE.Matrix4(), col = new THREE.Color(), white = new THREE.Color(1, 1, 1), FMS = floorMats(theme);
+  for (let kind = 0; kind < 4; kind++) {
+    const kindAt = i => (map.floorHard ? map.floorHard[i] : 0);
+    let nf = 0; for (let i = 0; i < N * N; i++) if (map.g[i] !== 1 && kindAt(i) === kind) nf++;
+    if (!nf) continue;
+    const floors = new THREE.InstancedMesh(fGeo, FMS[kind], nf);
+    floors.receiveShadow = true;
+    let k = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = y * N + x; if (map.g[i] === 1 || kindAt(i) !== kind) continue;
+      m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); floors.setMatrixAt(k, m4);
+      col.setHex(map.floorCol[i]);
+      if (kind === 0) col.multiplyScalar(1.15); else if (kind === 1 || (isM && kind === 2)) col.copy(white); else if (isM && kind === 3) col.setHex(0xd8e0e2); else col.lerp(white, 0.3).multiplyScalar(0.85); // 地毯按房间染色；石材瓷砖只轻微染色
+      col.multiplyScalar(0.95 + ((x * 7 + y * 13) % 5) * 0.012); floors.setColorAt(k, col); k++;
+    }
+    scene.add(floors);
   }
-  scene.add(floors);
 
-  // ---------- 天花板 ----------
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), new THREE.MeshLambertMaterial({ color: 0x5a4636, emissive: 0x1a120c }));
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, WALL_H, S / 2); scene.add(ceil);
+  // ---------- 天花板（投射阴影，让夕阳只从落地窗斜射进室内） ----------
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), ceilMat(theme));
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, WALL_H, S / 2); ceil.receiveShadow = true; ceil.castShadow = true; scene.add(ceil);
 
-  // ---------- 墙 ----------
-  const wallTex = canvasTex(128, 256, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#e9dcc6'); gr.addColorStop(.72, '#d9c7aa'); gr.addColorStop(.73, '#5a3a26'); gr.addColorStop(1, '#4a2e1e');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(120,80,40,.08)'; for (let i = 0; i < w; i += 16) c.fillRect(i, 0, 6, h * .72);
-    noise(c, w, h, 10);
-  });
+  // ---------- 墙与外墙落地窗（夕阳 / 矩阵暗夜） ----------
   const isFloor = (x, y) => map.at(x, y) !== 1;
   const wallCells = [];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (map.at(x, y) === 1 && (isFloor(x + 1, y) || isFloor(x - 1, y) || isFloor(x, y + 1) || isFloor(x, y - 1))) wallCells.push([x, y]);
-  const wGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL); wGeo.translate(0, WALL_H / 2, 0);
-  const walls = new THREE.InstancedMesh(wGeo, new THREE.MeshLambertMaterial({ map: wallTex }), wallCells.length);
-  wallCells.forEach(([x, y], i) => { m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); walls.setMatrixAt(i, m4); });
-  scene.add(walls);
-
-  // ---------- 外墙落地窗（夕阳） ----------
-  const winTex = canvasTex(128, 256, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ff9a4a'); gr.addColorStop(.45, '#ffcf86'); gr.addColorStop(.62, '#ffe7b8'); gr.addColorStop(.66, '#a8584a'); gr.addColorStop(1, '#3b2230');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(40,20,20,.55)'; for (let i = 0; i < 9; i++) { const bx = Math.random() * w, bw = 8 + Math.random() * 20, bh = 20 + Math.random() * 70; c.fillRect(bx, h * .66 - bh, bw, bh + h); }
-    c.fillStyle = '#2a1a12'; c.fillRect(0, 0, w, 6); c.fillRect(0, h - 6, w, 6); c.fillRect(0, 0, 5, h); c.fillRect(w - 5, 0, 5, h); c.fillRect(w / 2 - 2, 0, 4, h);
-  });
-  const winMat = new THREE.MeshBasicMaterial({ map: winTex, fog: false });
-  const winGeo = new THREE.PlaneGeometry(CELL * 0.92, WALL_H * 0.8);
   const exterior = (x, y, dx, dy) => { let cx = x, cy = y; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) return false; cx += dx; cy += dy; } return true; };
-  const winMats = [];
+
+  const winMat = cityCube(renderer, theme);
+  const winGeo = new THREE.PlaneGeometry(CELL, WALL_H - 0.75);
+  const wins = [], beams = [], mullions = [], extWinSet = new Set();
   for (const [x, y] of wallCells) {
     for (const [dx, dy, ry] of [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]]) {
-      if (!isFloor(x + dx, y + dy) || !exterior(x - dx, y - dy, -dx, -dy) || (x + y) % 2) continue;
-      const m = new THREE.Mesh(winGeo, winMat);
-      m.position.set((x + 0.5 + dx * 0.51) * CELL, WALL_H * 0.47, (y + 0.5 + dy * 0.51) * CELL); m.rotation.y = ry;
-      scene.add(m); winMats.push(m);
-      // 窗前一束暖光
-      if ((x * 3 + y) % 5 === 0) { const pl = new THREE.PointLight(0xff9a50, 6, 9, 1.6); pl.position.set((x + 0.5 + dx * 1.2) * CELL, 2.2, (y + 0.5 + dy * 1.2) * CELL); scene.add(pl); }
+      if (!isFloor(x + dx, y + dy) || !exterior(x - dx, y - dy, -dx, -dy)) continue;
+      extWinSet.add(y * N + x);
+      const o = new THREE.Object3D(); o.position.set((x + 0.5 + dx * 0.502) * CELL, 0.4 + (WALL_H - 0.75) / 2, (y + 0.5 + dy * 0.502) * CELL); o.rotation.y = ry; o.updateMatrix(); wins.push(o.matrix);
+      // 细黑窗框立柱（投射真实夕阳格栅阴影）
+      const mp = new THREE.Object3D();
+      mp.position.set((x + 0.5 + dx * 0.505 - dy * 0.5) * CELL, (WALL_H - 0.35) / 2 + 0.2, (y + 0.5 + dy * 0.505 + dx * 0.5) * CELL);
+      mp.updateMatrix();
+      mullions.push(mp.matrix);
+      // 窗前一束光 + 斜射光柱（InstancedMesh 一次绘制）
+      if ((x * 3 + y) % 5 === 0) { anchors.push({ x: (x + 0.5 + dx * 1.2) * CELL, y: 2.2, z: (y + 0.5 + dy * 1.2) * CELL, c: isM ? 0xa4c6ca : 0xffa85c, i: isM ? 2.3 : 3.8, d: isM ? 15 : 10, k: isM ? 1.35 : 1.2 }); }
+      if ((x + y) % 2 === 0) {
+        const b = new THREE.Object3D();
+        b.position.set((x + 0.5 + dx * 1.45) * CELL, 1.55, (y + 0.5 + dy * 1.45) * CELL);
+        b.rotation.set(0, ry, 0);
+        b.rotateX(-0.62);
+        b.updateMatrix();
+        beams.push(b.matrix);
+      }
     }
   }
 
+  const intWalls = wallCells.filter(([x, y]) => !extWinSet.has(y * N + x));
+  const extWalls = wallCells.filter(([x, y]) => extWinSet.has(y * N + x));
+  const wGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL); wGeo.translate(0, WALL_H / 2, 0);
+  const wmMat = wallMat(theme);
+  if (intWalls.length) {
+    const walls = new THREE.InstancedMesh(wGeo, wmMat, intWalls.length);
+    walls.castShadow = true; walls.receiveShadow = true;
+    intWalls.forEach(([x, y], i) => { m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); walls.setMatrixAt(i, m4); });
+    scene.add(walls);
+  }
+  if (extWalls.length) {
+    const eWalls = new THREE.InstancedMesh(wGeo, wmMat, extWalls.length);
+    eWalls.castShadow = false; eWalls.receiveShadow = true;
+    extWalls.forEach(([x, y], i) => { m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); eWalls.setMatrixAt(i, m4); });
+    scene.add(eWalls);
+  }
+  if (mullions.length) {
+    const mm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, WALL_H - 0.35, 0.14), new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.4, metalness: 0.65 }), mullions.length);
+    mm.castShadow = true; mm.receiveShadow = true;
+    mullions.forEach((m, i) => mm.setMatrixAt(i, m));
+    scene.add(mm);
+  }
+  if (wins.length) { const wm = new THREE.InstancedMesh(winGeo, winMat, wins.length); wins.forEach((m, i) => wm.setMatrixAt(i, m)); scene.add(wm); }
+  if (beams.length) {
+    const beamTex = canvasTex(64, 128, (ctx, w, h) => {
+      const vg = ctx.createLinearGradient(0, 0, 0, h);
+      if (isM) {
+        vg.addColorStop(0, 'rgba(175,212,216,0)'); vg.addColorStop(0.22, 'rgba(175,212,216,0.82)');
+        vg.addColorStop(0.7, 'rgba(120,168,174,0.32)'); vg.addColorStop(1, 'rgba(80,125,130,0)');
+      } else {
+        vg.addColorStop(0, 'rgba(255,214,138,0)'); vg.addColorStop(0.22, 'rgba(255,214,138,0.85)');
+        vg.addColorStop(0.7, 'rgba(255,196,112,0.35)'); vg.addColorStop(1, 'rgba(255,180,96,0)');
+      }
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'destination-in';
+      const hg = ctx.createLinearGradient(0, 0, w, 0);
+      hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.3, 'rgba(0,0,0,1)');
+      hg.addColorStop(0.7, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg; ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    });
+    const bm = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1.75, 3.8),
+      new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.15 : 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      beams.length,
+    );
+    beams.forEach((m, i) => bm.setMatrixAt(i, m));
+    scene.add(bm);
+  }
+
   // ---------- 天花板灯 ----------
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
-  const lampGeo = new THREE.BoxGeometry(1.4, 0.06, 1.4);
-  let lights = 0;
   for (const r of map.rooms) {
     const n = Math.max(1, Math.floor(r.w * r.h / 30));
     for (let i = 0; i < n; i++) {
       const x = (r.x + r.w * (i + 0.5) / n) * CELL, z = (r.y + r.h / 2) * CELL;
-      const l = new THREE.Mesh(lampGeo, lampMat); l.position.set(x, WALL_H - 0.04, z); scene.add(l);
-      if (lights < 14) { const pl = new THREE.PointLight(0xffc890, 9, 13, 1.5); pl.position.set(x, WALL_H - 0.5, z); scene.add(pl); lights++; }
+      anchors.push({ x, y: 3.0, z, c: isM ? 0xc2d8dc : 0xffc890, i: isM ? 2.1 : 3.2, d: isM ? 17 : 14, k: isM ? 1.4 : 1.15 });
     }
   }
 
   // ---------- 家具 ----------
-  const mat = c => new THREE.MeshLambertMaterial({ color: c });
-  const M = { wood: mat(0x6b4128), dark: mat(0x2e2420), fabric: mat(0x8a3d2c), cream: mat(0xe8dcc4), steel: mat(0x7c8186), brass: mat(0xc79a4a), green: mat(0x3f6b3a), marble: mat(0xd8d0c4), red: mat(0x9a2a22) };
+  decorate(scene, map, wallCells, isFloor);
+  const M = propMats(), mat = (c, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
   const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); return b; };
-  const PROPS = {
-    bed: () => [box(1.8, 0.45, 1.9, M.cream), box(1.9, 0.9, 0.12, M.wood, 0, 0, -0.95), box(1.8, 0.1, 0.5, M.fabric, 0, 0.45, 0.6)],
-    sofa: () => [box(1.8, 0.45, 0.8, M.fabric), box(1.8, 0.85, 0.2, M.fabric, 0, 0, -0.35)],
-    table: () => [box(1.2, 0.05, 1.2, M.wood, 0, 0.7), box(0.12, 0.7, 0.12, M.dark)],
-    stool: () => [box(0.4, 0.05, 0.4, M.fabric, 0, 0.75), box(0.08, 0.75, 0.08, M.brass)],
-    planter: () => [box(0.8, 0.6, 0.8, M.dark), box(0.9, 1.2, 0.9, M.green, 0, 0.6)],
-    pillar: () => [box(1.4, WALL_H, 1.4, M.marble), box(1.6, 0.2, 1.6, M.brass)],
-    shelf: () => [box(1.8, 2.3, 0.6, M.wood, 0, 0, -0.6), box(1.7, 0.05, 0.5, M.dark, 0, 1.1, -0.6)],
-    locker: () => [box(1.6, 2.1, 0.7, M.steel, 0, 0, -0.55)],
-    counter: () => [box(1.9, 1.0, 1.0, M.dark, 0, 0, -0.4), box(2.0, 0.06, 1.1, M.marble, 0, 1.0, -0.4)],
-    desk: () => [box(1.7, 0.75, 0.9, M.wood, 0, 0, -0.4), box(0.6, 0.4, 0.05, M.dark, 0, 0.75, -0.6)],
-    plinth: () => [box(0.9, 1.1, 0.9, M.marble), box(0.4, 0.55, 0.4, M.brass, 0, 1.1)],
-  };
+  const propRoot = new THREE.Group();
   for (const p of map.props) {
-    const grp = new THREE.Group(); (PROPS[p.kind] || PROPS.table)().forEach(m => grp.add(m));
-    grp.position.set((p.x + 0.5) * CELL, 0, (p.y + 0.5) * CELL); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][p.face] ?? 0;
-    scene.add(grp);
+    const grp = new THREE.Group(); (PROPS[p.kind] || PROPS.table)(grp, M, theme);
+    const px = (p.x + 0.5) * CELL, pz = (p.y + 0.5) * CELL;
+    grp.position.set(px, 0, pz); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][p.face] ?? 0;
+    grp.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(grp);
+    if (p.kind === 'planter') {
+      addCol(px - 0.36, pz - 0.36, px + 0.36, pz + 0.36, b.max.y, !!p.tall);
+    } else {
+      const ix = (b.max.x - b.min.x) > 0.4 ? 0.02 : 0;
+      const iz = (b.max.z - b.min.z) > 0.4 ? 0.02 : 0;
+      addCol(b.min.x + ix, b.min.z + iz, b.max.x - ix, b.max.z - iz, b.max.y, !!p.tall);
+    }
+    propRoot.add(grp);
   }
+  bakeWorld(propRoot, scene, true); // 全图家具按材质合并并投射静态夕阳阴影
 
   // ---------- 容器 ----------
   const CBUILD = {
@@ -123,18 +241,58 @@ export function buildScene(map, renderer) {
     weaponcase: () => [box(1.5, 0.45, 0.7, mat(0x3f4a3a), 0, 0, -0.45), box(1.5, 0.04, 0.72, M.steel, 0, 0.45, -0.45)],
     pc: () => [box(0.5, 0.9, 0.9, M.dark, 0, 0, -0.45), box(0.04, 0.5, 0.6, mat(0x2ab0ff), 0.26, 0.2, -0.45)],
     safe: () => [box(1.0, 1.1, 0.9, mat(0x3a3a3c), 0, 0, -0.45), box(0.18, 0.18, 0.04, M.brass, 0.15, 0.6, 0.0)],
-    gallery: () => [box(1.0, 0.9, 1.0, M.marble, 0, 0, -0.3), box(0.9, 0.8, 0.9, new THREE.MeshLambertMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35 }), 0, 0.9, -0.3)],
+    gallery: () => [box(1.0, 0.9, 1.0, M.marble, 0, 0, -0.3), box(0.9, 0.8, 0.9, M.glass, 0, 0.9, -0.3)],
+    serverrack: () => [
+      box(1.25, 2.25, 0.72, M.darkMetal, 0, 0, -0.46),
+      box(1.08, 2.02, 0.03, M.rackFace, 0, 0.11, -0.095),
+      box(1.12, 2.08, 0.025, M.glass, 0, 0.1, -0.075),
+      box(0.025, 0.42, 0.03, M.black, -0.5, 0.95, -0.055),
+      box(0.025, 0.42, 0.03, M.black, 0.5, 0.95, -0.055),
+    ],
+    cybercase: () => [
+      box(0.96, 0.88, 0.96, M.darkMarble, 0, 0, -0.32),
+      box(0.86, 0.9, 0.86, M.glass, 0, 0.88, -0.32),
+      box(0.9, 0.06, 0.9, M.darkMetal, 0, 1.78, -0.32),
+      box(0.78, 0.02, 0.78, M.whiteLed, 0, 1.75, -0.32),
+      box(0.32, 0.24, 0.32, M.steel, 0, 1.18, -0.32),
+      box(0.14, 0.14, 0.14, M.cyanLed, 0, 1.23, -0.32),
+    ],
+    terminal: () => [
+      box(0.68, 1.05, 0.56, M.darkMetal, 0, 0, -0.42),
+      box(0.56, 0.4, 0.03, M.termScreen, 0, 1.05, -0.3),
+    ],
   };
   const markGeo = new THREE.OctahedronGeometry(0.16);
   for (const c of map.containers) {
     const grp = new THREE.Group(); (CBUILD[c.kind] || CBUILD.drawer)().forEach(m => grp.add(m));
+    // 「face」是靠的那面墙：0 北 1 东 2 南 3 西 → 与 PROPS 一致让背面 (-Z) 贴墙
     grp.position.set((c.x + 0.5) * CELL, 0, (c.y + 0.5) * CELL); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][c.face] ?? 0;
-    // 「face」是靠的那面墙：0 北 1 东 2 南 3 西 → 把模型背面贴墙
-    grp.rotation.y = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][c.face];
+    grp.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(grp);
-    const mk = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: 0xffb35c, fog: false }));
-    mk.position.set((c.x + 0.5) * CELL, 1.9, (c.y + 0.5) * CELL); scene.add(mk);
+    grp.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(grp);
+    const tall = c.kind === 'serverrack' || c.kind === 'cybercase';
+    if (tall) map.g[c.y * N + c.x] = 2;
+    addCol(b.min.x, b.min.z, b.max.x, b.max.z, b.max.y, tall);
+    const mk = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: isM ? 0x5cf7e0 : 0xffb35c, fog: false }));
+    mk.position.set((c.x + 0.5) * CELL, tall ? 2.45 : 1.9, (c.y + 0.5) * CELL); scene.add(mk);
     c.mesh = grp; c.marker = mk;
+  }
+
+  // ---------- 家具与容器底部烘焙接触阴影（InstancedMesh 一次绘制） ----------
+  if (aoMats.length) {
+    const aoTex = canvasTex(64, 64, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, w * 0.12, w / 2, h / 2, w * 0.5);
+      g.addColorStop(0, 'rgba(14,8,4,0.52)'); g.addColorStop(0.55, 'rgba(14,8,4,0.24)'); g.addColorStop(1, 'rgba(14,8,4,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    });
+    const am = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false }),
+      aoMats.length,
+    );
+    aoMats.forEach((m, i) => am.setMatrixAt(i, m));
+    scene.add(am);
   }
 
   // ---------- 撤离点 ----------
@@ -145,27 +303,33 @@ export function buildScene(map, renderer) {
     ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.03, z); scene.add(ring);
     const col = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, WALL_H, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0x7fe08f, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false, fog: false }));
     col.position.set(x, WALL_H / 2, z); scene.add(col);
-    const pl = new THREE.PointLight(0x7fe08f, 8, 8, 1.4); pl.position.set(x, 1.5, z); scene.add(pl);
+    anchors.push({ x, y: 1.5, z, c: 0x7fe08f, i: 8, d: 8, k: 1.4 });
     e.ring = ring; e.col = col;
   }
 
+  renderer.shadowMap.needsUpdate = true;
   return objs;
 }
 
-// ---------- 角色模型（敌人） ----------
-export function buildSoldier(color, armored) {
-  const g = new THREE.Group();
-  const mk = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c })); m.position.set(x, y, z); g.add(m); return m; };
-  const legL = new THREE.Group(), legR = new THREE.Group(); legL.position.set(-0.13, 0.9, 0); legR.position.set(0.13, 0.9, 0); g.add(legL, legR);
-  const lm = c => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 0.22), new THREE.MeshLambertMaterial({ color: c })); m.position.y = -0.45; return m; };
-  legL.add(lm(0x1e1b19)); legR.add(lm(0x1e1b19));
-  const torso = mk(0.56, 0.66, 0.32, color, 0, 1.24, 0);
-  if (armored) mk(0.6, 0.48, 0.38, 0x3a3a30, 0, 1.28, 0);
-  const head = mk(0.28, 0.3, 0.3, 0xc8a080, 0, 1.75, 0);
-  mk(0.32, 0.12, 0.34, armored ? 0x2a2a26 : 0x141414, 0, 1.92, 0);
-  const arms = new THREE.Group(); arms.position.set(0, 1.42, 0); g.add(arms);
-  const am = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.14, 0.5), new THREE.MeshLambertMaterial({ color })); am.position.set(0, -0.08, 0.24); arms.add(am);
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.7), new THREE.MeshLambertMaterial({ color: 0x111111 })); gun.position.set(0.12, -0.02, 0.55); arms.add(gun);
-  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd080 })); flash.position.set(0.12, -0.02, 0.95); flash.visible = false; arms.add(flash);
-  return { root: g, legL, legR, torso, head, arms, flash };
+// ---------- 灯光池：固定 n 盏点光源，每帧挪到离玩家最近的灯位上 ----------
+// 第 n 近和第 n+1 近的灯位距离接近时按差值淡入淡出，换灯时不会突然跳亮跳暗；灯数固定，不会触发着色器重编译
+export function lightPool(scene, anchors, n) {
+  const pool = [];
+  for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffc890, 0, 10, 1.2); scene.add(l); pool.push(l); }
+  const ds = anchors.map(() => 0), idx = anchors.map((_, i) => i);
+  return {
+    pool,
+    update(px, pz) {
+      for (let i = 0; i < anchors.length; i++) ds[i] = Math.hypot(anchors[i].x - px, anchors[i].z - pz);
+      idx.sort((a, b) => ds[a] - ds[b]);
+      const edge = anchors.length > n ? ds[idx[n]] : 1e9;
+      pool.forEach((l, j) => {
+        const a = anchors[idx[j]]; if (!a) { l.intensity = 0; return; }
+        l.position.set(a.x, a.y, a.z); l.color.setHex(a.c); l.distance = a.d; l.decay = a.k;
+        l.intensity = a.i * Math.min(1, (edge - ds[idx[j]]) / 3);
+      });
+    },
+    dispose() { pool.forEach(l => scene.remove(l)); },
+  };
 }
+

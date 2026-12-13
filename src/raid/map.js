@@ -9,25 +9,31 @@ export function mulberry(seed) {
 }
 
 const ROOM_TYPES = {
-  lobby: { name: '空中大堂', floor: 0xcfc3ae },
+  lobby: { name: '空中大堂', floor: 0xcfc3ae, hard: 2 },
   suite: { name: '总统套房', floor: 0x8a6a52 },
   room: { name: '客房', floor: 0x9c8468 },
-  bar: { name: '日落酒廊', floor: 0x4f3a2c },
-  kitchen: { name: '后厨', floor: 0xb9bcb8 },
-  gallery: { name: '艺术长廊', floor: 0xd8d2c6 },
+  bar: { name: '日落酒廊', floor: 0x4f3a2c, hard: 1 },
+  kitchen: { name: '后厨', floor: 0xb9bcb8, hard: 3 },
+  gallery: { name: '艺术长廊', floor: 0xd8d2c6, hard: 2 },
   office: { name: '经理办公室', floor: 0x6c6a64 },
   security: { name: '安保室', floor: 0x5d6268 },
-  clinic: { name: '医务室', floor: 0xc9d3d2 },
-  vault: { name: '贵宾金库', floor: 0x56504a },
+  clinic: { name: '医务室', floor: 0xc9d3d2, hard: 3 },
+  vault: { name: '贵宾金库', floor: 0x8a8078, hard: 2 },
+  dome: { name: '中央数据穹顶', floor: 0x1e2b2b, hard: 2 },
+  server: { name: '量子机房', floor: 0x1a2224, hard: 3 },
+  bridge: { name: '玻璃连廊', floor: 0x222c2c, hard: 2 },
+  lab: { name: '神经实验室', floor: 0x263232, hard: 3 },
 };
 
-export function generate(seed) {
+export function generate(seed, theme = 'solstice') {
+  const isM = theme === 'matrix';
   const rng = mulberry(seed);
   const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const g = new Uint8Array(N * N).fill(1);
   const at = (x, y) => (x < 0 || y < 0 || x >= N || y >= N ? 1 : g[y * N + x]);
   const set = (x, y, v) => { if (x > 0 && y > 0 && x < N - 1 && y < N - 1) g[y * N + x] = v; };
-  const floorCol = new Uint32Array(N * N).fill(0x7a2b22);
+  const floorCol = new Uint32Array(N * N).fill(isM ? 0x1a2426 : 0x7a2b22);
+  const floorHard = new Uint8Array(N * N).fill(isM ? 2 : 0); // 地面种类：0 地毯 1 木地板 2 大理石 3 瓷砖
 
   // --- BSP 切分 ---
   const leaves = [];
@@ -50,7 +56,7 @@ export function generate(seed) {
   const corridor = (a, b) => {
     let x = Math.floor(a.cx), y = Math.floor(a.cy); const tx = Math.floor(b.cx), ty = Math.floor(b.cy);
     const horizFirst = rng() < 0.5;
-    const carve = (cx, cy) => { for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) if (at(cx + ox, cy + oy) === 1) { set(cx + ox, cy + oy, 0); floorCol[(cy + oy) * N + cx + ox] = 0x7a2b22; } };
+    const carve = (cx, cy) => { for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) if (at(cx + ox, cy + oy) === 1) { set(cx + ox, cy + oy, 0); floorCol[(cy + oy) * N + cx + ox] = isM ? 0x1a2426 : 0x7a2b22; floorHard[(cy + oy) * N + cx + ox] = isM ? 2 : 0; } };
     if (horizFirst) { while (x !== tx) { carve(x, y); x += Math.sign(tx - x); } while (y !== ty) { carve(x, y); y += Math.sign(ty - y); } }
     else { while (y !== ty) { carve(x, y); y += Math.sign(ty - y); } while (x !== tx) { carve(x, y); x += Math.sign(tx - x); } }
     carve(x, y);
@@ -61,16 +67,18 @@ export function generate(seed) {
 
   // --- 房间类型 ---
   const bySize = [...rooms].sort((a, b) => b.w * b.h - a.w * a.h);
-  bySize[0].type = 'lobby';
-  const pool = ['suite', 'bar', 'kitchen', 'gallery', 'office', 'security', 'clinic', 'vault'];
+  bySize[0].type = isM ? 'dome' : 'lobby';
+  const pool = isM ? ['server', 'bridge', 'lab', 'gallery', 'office', 'security', 'vault'] : ['suite', 'bar', 'kitchen', 'gallery', 'office', 'security', 'clinic', 'vault'];
   const rest = bySize.slice(1);
   // 金库放最小的房间
   rest.sort((a, b) => a.w * a.h - b.w * b.h); rest[0].type = 'vault';
-  for (const r of rest.slice(1)) r.type = pool.length > 1 && rng() < 0.62 ? pool.splice(ri(0, pool.length - 2), 1)[0] : 'room';
+  for (const r of rest.slice(1)) r.type = pool.length > 1 && rng() < 0.7 ? pool.splice(ri(0, pool.length - 2), 1)[0] : (isM ? 'bridge' : 'room');
+  const M_NAMES = { gallery: '赛博展厅', office: '架构师暗室', security: '矩阵安保室', vault: '核心金库' };
   for (const r of rooms) {
-    if (!r.type) r.type = 'room'; if (r.type === 'vault' && r !== rest[0]) r.type = 'room';
-    r.name = ROOM_TYPES[r.type].name;
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) floorCol[y * N + x] = ROOM_TYPES[r.type].floor;
+    if (!r.type) r.type = isM ? 'bridge' : 'room';
+    if (r.type === 'vault' && r !== rest[0]) r.type = isM ? 'server' : 'room';
+    r.name = (isM && M_NAMES[r.type]) || ROOM_TYPES[r.type].name;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { floorCol[y * N + x] = ROOM_TYPES[r.type].floor; floorHard[y * N + x] = ROOM_TYPES[r.type].hard ?? (isM ? 2 : 0); }
   }
 
   // --- 家具与容器 ---
@@ -90,8 +98,12 @@ export function generate(seed) {
     return c;
   };
   const take = (arr) => arr.length ? arr.splice(ri(0, arr.length - 1), 1)[0] : null;
-  const CONT = { lobby: ['suitcase', 'suitcase', 'drawer'], suite: ['safe', 'suitcase', 'minibar', 'drawer'], room: ['suitcase', 'drawer', 'minibar'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox', 'minibar'], gallery: ['gallery', 'gallery', 'drawer'], office: ['pc', 'safe', 'drawer'], security: ['weaponcase', 'weaponcase', 'pc', 'medbox'], clinic: ['medbox', 'medbox', 'drawer'], vault: ['safe', 'safe', 'gallery'] };
-  const PROP = { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
+  const CONT = isM
+    ? { dome: ['cybercase', 'serverrack', 'terminal'], server: ['serverrack', 'serverrack', 'terminal'], bridge: ['terminal', 'cybercase', 'medbox'], lab: ['medbox', 'terminal', 'serverrack'], gallery: ['cybercase', 'cybercase', 'terminal'], office: ['terminal', 'safe', 'serverrack'], security: ['weaponcase', 'weaponcase', 'terminal', 'medbox'], vault: ['cybercase', 'safe', 'serverrack'] }
+    : { lobby: ['suitcase', 'suitcase', 'drawer'], suite: ['safe', 'suitcase', 'minibar', 'drawer'], room: ['suitcase', 'drawer', 'minibar'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox', 'minibar'], gallery: ['gallery', 'gallery', 'drawer'], office: ['pc', 'safe', 'drawer'], security: ['weaponcase', 'weaponcase', 'pc', 'medbox'], clinic: ['medbox', 'medbox', 'drawer'], vault: ['safe', 'safe', 'gallery'] };
+  const PROP = isM
+    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank'], server: ['serverbank', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['desk', 'serverbank', 'locker'], gallery: ['plinth', 'plinth', 'bench'], office: ['desk', 'serverbank'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank'] }
+    : { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
   for (const r of rooms) {
     const edge = freeEdge(r);
     const nC = Math.min(CONT[r.type].length, 1 + Math.floor(r.w * r.h / 22));
@@ -99,7 +111,7 @@ export function generate(seed) {
     const nP = Math.floor(r.w * r.h / 16);
     for (let i = 0; i < nP; i++) {
       const kind = PROP[r.type][ri(0, PROP[r.type].length - 1)];
-      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker';
+      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank';
       let c;
       if (kind === 'pillar' || kind === 'plinth' || kind === 'table' || kind === 'sofa' || kind === 'stool' || kind === 'planter') {
         // 房间中部
@@ -115,7 +127,9 @@ export function generate(seed) {
   fixConnectivity(g, props, containers, at);
 
   // --- 撤离点：选离外墙近、彼此远的几个地面格 ---
-  const EX_NAMES = ['西侧消防梯', '货运电梯', '屋顶直升机坪', '后厨垃圾通道', '观景台绳降点'];
+  const EX_NAMES = isM
+    ? ['东侧磁悬浮梯', '冷却塔竖井', '顶层无人机坪', '地下光纤通道', '玻璃天桥索降点']
+    : ['西侧消防梯', '货运电梯', '屋顶直升机坪', '后厨垃圾通道', '观景台绳降点'];
   const floorCells = []; for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (at(x, y) === 0) floorCells.push({ x, y });
   const edgeScore = c => Math.min(c.x, c.y, N - 1 - c.x, N - 1 - c.y);
   const cand = floorCells.filter(c => edgeScore(c) < 7 && at(c.x + 1, c.y) === 0 && at(c.x, c.y + 1) === 0 && at(c.x + 1, c.y + 1) === 0);
@@ -134,7 +148,7 @@ export function generate(seed) {
   let spawn = null, sb = -1;
   for (let t = 0; t < 200; t++) { const c = floorCells[ri(0, floorCells.length - 1)]; let s = 99; for (const e of act) s = Math.min(s, Math.hypot(e.x - c.x, e.y - c.y)); if (s > sb && at(c.x, c.y) === 0) { sb = s; spawn = c; } }
 
-  return { seed, g, at, floorCol, rooms, props, containers, extracts, spawn, floorCells, rng };
+  return { seed, theme, g, at, floorCol, floorHard, rooms, props, containers, extracts, spawn, floorCells, rng };
 }
 
 function fixConnectivity(g, props, containers, at) {
@@ -166,19 +180,45 @@ function fixConnectivity(g, props, containers, at) {
 export const blocksMove = v => v !== 0;
 export const blocksSight = v => v === 1 || v === 2;
 
-// 网格射线（DDA），返回碰到阻挡前的距离（米）
+function rayAABB2D(ox, oz, dx, dz, x0, z0, x1, z1) {
+  let tmin = -Infinity, tmax = Infinity;
+  for (const [o, d, a, b] of [[ox, dx, x0, x1], [oz, dz, z0, z1]]) {
+    if (Math.abs(d) < 1e-9) { if (o < a || o > b) return -1; continue; }
+    let t1 = (a - o) / d, t2 = (b - o) / d; if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return -1;
+  }
+  return tmax < 0 ? -1 : Math.max(0, tmin);
+}
+
+// 网格射线（DDA），高障碍精确测试物体 AABB，返回碰到阻挡前的距离（米）
 export function rayGrid(map, ox, oz, dx, dz, maxD) {
   let cx = Math.floor(ox / CELL), cy = Math.floor(oz / CELL);
   const stepX = dx > 0 ? 1 : -1, stepY = dz > 0 ? 1 : -1;
   const tdx = Math.abs(CELL / (dx || 1e-9)), tdy = Math.abs(CELL / (dz || 1e-9));
   let tx = ((dx > 0 ? (cx + 1) * CELL - ox : ox - cx * CELL)) / Math.abs(dx || 1e-9);
   let ty = ((dz > 0 ? (cy + 1) * CELL - oz : oz - cy * CELL)) / Math.abs(dz || 1e-9);
-  let t = 0;
-  while (t < maxD) {
+  let t = 0, best = maxD;
+  const testTall = (gx, gy) => {
+    const list = map.colGrid && gx >= 0 && gy >= 0 && gx < N && gy < N ? map.colGrid[gy * N + gx] : null;
+    if (!list) return;
+    for (const b of list) {
+      if (!b.tall) continue;
+      const h = rayAABB2D(ox, oz, dx, dz, b.x0, b.z0, b.x1, b.z1);
+      if (h >= 0 && h < best) best = h;
+    }
+  };
+  if (map.at(cx, cy) === 2) testTall(cx, cy);
+  while (t < best) {
     if (tx < ty) { t = tx; tx += tdx; cx += stepX; } else { t = ty; ty += tdy; cy += stepY; }
-    if (blocksSight(map.at(cx, cy))) return Math.min(t, maxD);
+    if (t >= best) break;
+    const v = map.at(cx, cy);
+    if (v === 1) return Math.min(t, best);
+    if (v === 2) {
+      if (!map.colGrid) return Math.min(t, best);
+      testTall(cx, cy);
+    }
   }
-  return maxD;
+  return best;
 }
 
 export function hasLOS(map, ax, az, bx, bz) {

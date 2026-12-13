@@ -1,8 +1,9 @@
 // 局外（仓库 / 商人 / 出发）与局内菜单（搜刮界面、暂停、结算）
-import { ITEMS, TRADER_STOCK, SELL_RATE, RARITY, WEAPONS } from '../data.js';
+import { ITEMS, TRADER_STOCK, SELL_RATE, RARITY, WEAPONS, MAPS } from '../data.js';
 import { makeItem, autoAdd, removeItem, findEntry, def, itemValue, gridValue, findSpot, place, countAmmo } from '../inventory.js';
 import { bagGrid, freeKit, saveProfile, resetProfile } from '../profile.js';
 import { renderGrid, renderSlot, setGridHooks, clearTargets, fmt, itemEl, hideTip, closeMenu, registerEater } from './grid-ui.js';
+import { QUALITY, QORDER } from '../quality.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const SLOTS = [['primary', '主武器'], ['sidearm', '手枪'], ['armor', '护甲'], ['backpack', '背包']];
@@ -61,9 +62,12 @@ export class Screens {
     this.root.querySelectorAll('.tab').forEach(b => b.onclick = () => { this.tab = b.dataset.t; this.refresh(); });
     const body = $('.ho-body', this.root);
     if (this.tab === 'stash' || this.tab === 'trader') {
+      const lootEntries = p.stash.items.filter(e => def(e.item).type === 'loot');
+      const lootVal = lootEntries.reduce((s, e) => s + Math.round(itemValue(e.item) * SELL_RATE), 0);
       body.innerHTML = `<div class="col gear"><div class="colh">当前配装 <i>拖拽装备 · 右键更多操作</i></div><div class="gear-host"></div></div>
         <div class="col mid"></div>
-        <div class="col stash"><div class="colh">仓库 <i>${fmt(gridValue(p.stash))}</i></div><div class="stash-scroll"><div class="stash-host"></div></div></div>`;
+        <div class="col stash"><div class="colh">仓库 <i>${fmt(gridValue(p.stash))}</i><button class="btn xs" id="sell-loot" ${lootEntries.length ? '' : 'disabled'}>一键卖出奢侈品${lootEntries.length ? ` ${fmt(lootVal)}` : ''}</button></div><div class="stash-scroll"><div class="stash-host"></div></div></div>`;
+      $('#sell-loot', body).onclick = () => this.sellAllLoot();
       this.gearPanel($('.gear-host', body), 'hideout');
       renderGrid($('.stash-host', body), p.stash, { owner: 'stash' });
       const mid = $('.mid', body);
@@ -84,8 +88,11 @@ export class Screens {
         <p>成功撤离，身上所有东西都会带回仓库；<b>阵亡</b>或超时则丢失全部装备，只有<b>安全箱</b>里的东西能保住。</p>
         <p class="keys"><kbd>WASD</kbd> 移动 <kbd>Shift</kbd> 冲刺 <kbd>C</kbd> 蹲下 <kbd>右键</kbd> 瞄准 <kbd>R</kbd> 换弹 <kbd>F</kbd> 搜索 <kbd>Tab</kbd> 背包 <kbd>4</kbd> 治疗 <kbd>M</kbd> 地图</p>
       </div>
+      <div class="colh" style="margin-top:1.8rem">目标区域</div>
+      <div class="map-pick">${Object.values(MAPS).map(m => `<button class="mp-btn ${this.app.selectedMap === m.id ? 'on' : ''}" data-map="${m.id}"><b>${m.name}</b><span>${m.tag} · ${m.diff}</span></button>`).join('')}</div>
       <button class="btn go" id="go">开始行动</button>
       ${lo.primary || lo.sidearm ? '' : '<button class="btn ghost" id="kit">领取免费保底装备</button>'}`;
+    mid.querySelectorAll('.mp-btn').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.refresh(); });
     $('#go', mid).onclick = () => this.tryDeploy();
     if ($('#kit', mid)) $('#kit', mid).onclick = () => { freeKit(this.p); saveProfile(this.p); this.toast('已领取：P9 手枪 + 9mm 子弹 + 绷带'); this.refresh(); };
   }
@@ -136,16 +143,31 @@ export class Screens {
     if (def(it).type === 'backpack' && it.grid && it.grid.items.length) { this.toast('先清空背包'); return false; }
     this.p.money += v; saveProfile(this.p); this.toast(`卖出 ${def(it).name}  +${fmt(v)}`); return true;
   }
+  sellAllLoot() {
+    let n = 0, total = 0;
+    for (const e of [...this.p.stash.items]) {
+      if (def(e.item).type !== 'loot') continue;
+      total += Math.round(itemValue(e.item) * SELL_RATE);
+      removeItem(this.p.stash, e.item);
+      n++;
+    }
+    if (!n) { this.toast('仓库里没有可卖出的奢侈品'); return; }
+    this.p.money += total; saveProfile(this.p);
+    this.toast(`已一键卖出 ${n} 件奢侈品  +${fmt(total)}`);
+    this.refresh();
+  }
 
   drawDeploy(body) {
     const lo = this.lo; const warn = this.deployWarnings();
+    const cur = MAPS[this.app.selectedMap] || MAPS.solstice;
     const gearVal = [lo.primary, lo.sidearm, lo.armor, lo.backpack].filter(Boolean).reduce((a, i) => a + itemValue(i), 0) + gridValue(lo.pockets) + (bagGrid(lo.backpack) ? gridValue(bagGrid(lo.backpack)) : 0);
     body.innerHTML = `<div class="deploy">
-      <div class="dp-map"><span class="kicker">行动目标</span><b>至日酒店 · 47F 空中层</b><p>酒店顶层被私人武装接管。保安、雇佣兵和「至日卫队」在楼层里巡逻，金库和展柜里藏着最值钱的东西。每局楼层布局随机，四个撤离点里只有两个开放。</p>
-      <div class="dp-row"><div><b>15:00</b><span>行动时限</span></div><div><b>11</b><span>敌人数量</span></div><div><b>2 / 4</b><span>开放撤离点</span></div><div><b>${fmt(gearVal)}</b><span>携带装备价值</span></div></div></div>
+      <div class="dp-cards">${Object.values(MAPS).map(m => `<button class="dp-card ${m.id === cur.id ? 'on' : ''}" data-map="${m.id}"><span class="kicker">${m.tag} · ${m.diff}</span><b>${m.name}</b><p>${m.desc}</p><em>专属高价物：${m.highlights}</em></button>`).join('')}</div>
+      <div class="dp-map"><div class="dp-row"><div><b>15:00</b><span>行动时限</span></div><div><b>${cur.enemies}</b><span>敌人数量</span></div><div><b>2 / 4</b><span>开放撤离点</span></div><div><b>${fmt(gearVal)}</b><span>携带装备价值</span></div></div></div>
       <div class="checks">${warn.length ? warn.map(w => `<div class="ck warn">⚠ ${w}</div>`).join('') : '<div class="ck ok">✓ 装备齐全，可以出发</div>'}</div>
       <div class="dp-risk">阵亡将失去身上全部装备（安全箱除外）</div>
-      <button class="btn go big" id="go">进入酒店</button></div>`;
+      <button class="btn go big" id="go">进入行动区域</button></div>`;
+    body.querySelectorAll('.dp-card').forEach(b => b.onclick = () => { this.app.selectedMap = b.dataset.map; this.refresh(); });
     $('#go', body).onclick = () => this.tryDeploy();
   }
 
@@ -220,12 +242,19 @@ export class Screens {
     const s = this.app.settings;
     this.root.innerHTML = `<div class="pause"><span class="kicker">行动进行中</span><h1>已暂停</h1>
       <div class="pz-set"><label>鼠标灵敏度 <output>${s.sens.toFixed(2)}</output></label><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${s.sens}">
-      <label>音量 <output>${Math.round(s.vol * 100)}%</output></label><input type="range" id="vol" min="0" max="1" step="0.05" value="${s.vol}"></div>
+      <label>音量 <output>${Math.round(s.vol * 100)}%</output></label><input type="range" id="vol" min="0" max="1" step="0.05" value="${s.vol}">
+      <label>画质（低 / 中 / 高）</label><button class="tog on" id="t-q">${(QUALITY[s.quality] || QUALITY.mid).name}</button>
+      <label>画面后期（泛光、调色）</label><button class="tog${s.post !== false ? ' on' : ''}" id="t-post">${s.post !== false ? '开' : '关'}</button>
+      <label>显示帧率</label><button class="tog${s.fps ? ' on' : ''}" id="t-fps">${s.fps ? '开' : '关'}</button></div>
       <button class="btn go" id="resume">继续</button><button class="btn ghost" id="quit">放弃行动（视为阵亡）</button></div>`;
     const sens = $('#sens', this.root), vol = $('#vol', this.root);
     sens.oninput = () => { s.sens = +sens.value; sens.previousElementSibling.querySelector('output').textContent = s.sens.toFixed(2); this.app.saveSettings(); };
     vol.oninput = () => { s.vol = +vol.value; vol.previousElementSibling.querySelector('output').textContent = Math.round(s.vol * 100) + '%'; this.app.saveSettings(); };
     $('#resume', this.root).onclick = () => this.app.resume();
+    const tq = $('#t-q', this.root); tq.onclick = () => { const i = QORDER.indexOf(s.quality || 'mid'); s.quality = QORDER[(i + 1) % 3]; tq.textContent = QUALITY[s.quality].name; this.app.saveSettings(); this.app.applyQuality(); };
+    for (const [id, k, def] of [['t-post', 'post', true], ['t-fps', 'fps', false]]) {
+      const b = $('#' + id, this.root); b.onclick = () => { const v = !(s[k] ?? def); s[k] = v; b.classList.toggle('on', v); b.textContent = v ? '开' : '关'; this.app.saveSettings(); };
+    }
     const q = $('#quit', this.root); q.onclick = () => { if (q.dataset.armed) this.app.raid.finish('dead'); else { q.dataset.armed = 1; q.textContent = '再点一次确认放弃'; q.classList.add('armed'); } };
   }
 

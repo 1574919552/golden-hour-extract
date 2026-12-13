@@ -2,14 +2,15 @@
 import { ITEMS, RARITY, WEAPONS } from '../data.js';
 import { def, iw, ih, fits, place, removeItem, findEntry, itemValue } from '../inventory.js';
 import { bagGrid } from '../profile.js';
+import { iconHtml } from './icons.js';
 
 const targets = new Map(); // el -> target
 let refresh = () => {}, menuProvider = () => [], toast = () => {};
 export function setGridHooks(h) { if (h.refresh) refresh = h.refresh; if (h.menu) menuProvider = h.menu; if (h.toast) toast = h.toast; }
 export function clearTargets() { targets.clear(); }
 
-const GLYPH = { weapon: '⌖', ammo: '⁝', armor: '⛨', backpack: '▣', med: '✚', loot: '◆' };
-export const fmt = n => '¥' + Math.round(n).toLocaleString('en-US');
+const fmt = n => '¥' + Math.round(n).toLocaleString('en-US');
+export { fmt };
 
 export function itemEl(item, cell) {
   const d = def(item), r = RARITY[d.rarity];
@@ -23,7 +24,8 @@ export function itemEl(item, cell) {
   else if (d.type === 'weapon') sub = `${item.mag}/${WEAPONS[d.weapon].mag}`;
   else if (d.type === 'armor') sub = `${Math.ceil(item.dur)}/${d.armor.dur}`;
   else if (d.type === 'backpack' && item.grid && item.grid.items.length) sub = item.grid.items.length + '件';
-  el.innerHTML = `${iw(item) * ih(item) > 1 ? `<i class="gl">${GLYPH[d.type]}</i>` : ''}<b class="${item.rot ? 'rot' : ''}">${d.short}</b>${sub !== '' ? `<em>${sub}</em>` : ''}`;
+  const rotStyle = item.rot && d.w !== d.h ? ` style="left:50%;top:50%;right:auto;bottom:auto;width:calc(${d.w} * var(--cell) - .5rem);height:calc(${d.h} * var(--cell) - .5rem);transform:translate(-50%,-50%) rotate(90deg)"` : '';
+  el.innerHTML = `<div class="ic"${rotStyle}>${iconHtml(item.key)}</div><b class="${item.rot ? 'rot' : ''}">${d.short}</b>${sub !== '' ? `<em>${sub}</em>` : ''}`;
   el.dataset.id = item.id;
   return el;
 }
@@ -81,7 +83,7 @@ addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
   if (!drag.moved) {
     drag.moved = true;
-    drag.ghost = itemEl(drag.item); drag.ghost.classList.add('ghost'); document.body.appendChild(drag.ghost);
+    drag.ghost = itemEl(drag.item); drag.ghost.classList.add('drag-ghost'); document.body.appendChild(drag.ghost);
     drag.el.classList.add('dragging');
     const cs = drag.el.getBoundingClientRect(); drag.cellPx = cs.width / iw(drag.item);
   }
@@ -93,7 +95,7 @@ addEventListener('keydown', e => {
   if (drag && drag.moved && e.code === 'KeyR') {
     const d = def(drag.item); if (d.w === d.h) return;
     drag.item.rot = !drag.item.rot;
-    const g = itemEl(drag.item); g.classList.add('ghost'); g.style.left = drag.ghost.style.left; g.style.top = drag.ghost.style.top; drag.ghost.replaceWith(g); drag.ghost = g;
+    const g = itemEl(drag.item); g.classList.add('drag-ghost'); g.style.left = drag.ghost.style.left; g.style.top = drag.ghost.style.top; drag.ghost.replaceWith(g); drag.ghost = g;
     [drag.ox, drag.oy] = [drag.oy, drag.ox];
   }
 });

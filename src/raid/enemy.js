@@ -1,15 +1,15 @@
 // 敌人 AI：巡逻 → 起疑 → 交火 → 追击 → 搜索
-import { ENEMY_TYPES, WEAPONS, ITEMS } from '../data.js';
+import { ENEMY_TYPES, WEAPONS, ITEMS, FLINCH, ENEMY_AIM } from '../data.js';
 import { CELL, findPath, hasLOS, roomAt } from './map.js';
 import { moveCircle } from './physics.js';
-import { buildSoldier } from './render.js';
+import { Soldier } from './soldier.js';
 import { makeItem, makeGrid, autoAdd, rollTable } from '../inventory.js';
 
 const R = 0.36;
 let EID = 0;
 
 export class Enemy {
-  constructor(raid, type, x, z) {
+  constructor(raid, type, x, z, theme = 'solstice') {
     this.id = ++EID; this.raid = raid; this.type = type; this.T = ENEMY_TYPES[type];
     this.x = x; this.z = z; this.yaw = Math.random() * Math.PI * 2;
     this.hp = this.T.hp; this.maxHp = this.T.hp;
@@ -17,17 +17,22 @@ export class Enemy {
     this.armor = this.T.armor ? makeItem(this.T.armor) : null;
     this.state = 'patrol'; this.path = null; this.wait = Math.random() * 3;
     this.aware = 0; this.react = 0; this.fireT = 0; this.burst = 0; this.reloadT = 0;
-    this.lastSeen = null; this.searchT = 0; this.strafe = 0; this.strafeT = 0; this.walk = 0; this.dead = false; this.hitFlash = 0;
-    this.m = buildSoldier(this.T.color, !!this.armor);
-    this.m.root.position.set(x, 0, z);
+    this.lastSeen = null; this.searchT = 0; this.strafe = 0; this.strafeT = 0; this.walk = 0; this.dead = false; this.hitFlash = 0; this.stagger = 0;
+    this.m = new Soldier(type, this.T.weapon, theme); this.crouch = false; this.px = x; this.pz = z; this.hitDir = [0, 0];
+    this.home = { x, z }; this.homeRoom = roomAt(raid.map, x, z);
+    this.m.root.position.set(x, 0, z); this.m.root.rotation.y = this.yaw;
     raid.scene.add(this.m.root);
   }
 
   get eyeY() { return 1.68; }
 
-  hearNoise(x, z, loud) {
+  hearNoise(x, z, loud, throughWall = false) {
     if (this.dead || this.state === 'engage') return;
-    this.state = 'investigate'; this.lastSeen = { x, z }; this.path = null; this.aware = Math.max(this.aware, loud ? 0.55 : 0.3);
+    if (throughWall && Math.hypot(x - this.home.x, z - this.home.z) > 24) return;
+    const tx = throughWall ? x + (Math.random() - 0.5) * 3.6 : x;
+    const tz = throughWall ? z + (Math.random() - 0.5) * 3.6 : z;
+    this.state = 'investigate'; this.lastSeen = { x: tx, z: tz }; this.path = null;
+    this.aware = Math.max(this.aware, throughWall ? 0.25 : (loud ? 0.5 : 0.3));
   }
 
   damage(dmg, head, fromX, fromZ) {
@@ -35,6 +40,9 @@ export class Enemy {
     let d = dmg * (head ? 2.2 : 1);
     if (this.armor && !head && this.armor.dur > 0) { const a = ITEMS[this.armor.key].armor; const cut = d * a.cut; d -= cut; this.armor.dur = Math.max(0, this.armor.dur - cut * 0.35); }
     this.hp -= d; this.hitFlash = 0.12;
+    // 子弹方向（从射手指向自己），换到敌人局部坐标交给受击动画
+    const hx = this.x - fromX, hz = this.z - fromZ, hl = Math.hypot(hx, hz) || 1, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    this.hitDir = [hx / hl, hz / hl]; this.m.hit((hx * c - hz * s) / hl, (hx * s + hz * c) / hl, head);
     // 被打立刻进入交火
     this.state = 'engage'; this.aware = 1; this.react = Math.min(this.react, 0.25); this.lastSeen = { x: fromX, z: fromZ };
     if (this.hp <= 0) { this.die(); return { killed: true, dmg: d }; }
@@ -43,7 +51,7 @@ export class Enemy {
 
   die() {
     this.dead = true;
-    this.m.root.rotation.x = -Math.PI / 2; this.m.root.position.y = 0.2; this.m.flash.visible = false;
+    this.m.die(this.hitDir[0], this.hitDir[1], this.raid.map); // 布娃娃倒地
     // 尸体变成可搜索的容器
     const g = makeGrid(6, 5);
     const w = makeItem(this.T.weapon); w.mag = this.mag; autoAdd(g, w);
@@ -54,7 +62,7 @@ export class Enemy {
 
   canSee(p) {
     const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
-    if (d > 42) return 0;
+    if (d > 34) return 0;
     const ang = Math.atan2(dx, dz); let da = Math.abs(((ang - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
     if (da > 1.15 && d > 4) return 0;
     if (!hasLOS(this.raid.map, this.x, this.z, p.x, p.z)) return 0;
@@ -85,7 +93,7 @@ export class Enemy {
   turnTo(a, k) { let d = ((a - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; this.yaw += d * Math.min(1, k); }
 
   update(dt) {
-    if (this.dead) return;
+    if (this.dead) { this.m.update(dt, null); return; }
     const raid = this.raid, P = raid.player;
     const vis = P.dead ? 0 : this.canSee(P);
     if (vis) { this.aware = Math.min(1.2, this.aware + vis * dt * (this.state === 'engage' ? 3 : 1)); }
@@ -102,8 +110,10 @@ export class Enemy {
       case 'patrol': {
         if (this.wait > 0) { this.wait -= dt; break; }
         if (!this.path) {
-          const r = raid.map.rooms[Math.floor(Math.random() * raid.map.rooms.length)];
-          this.goTo((r.x + 1 + Math.random() * (r.w - 2)) * CELL, (r.y + 1 + Math.random() * (r.h - 2)) * CELL);
+          const rooms = raid.map.rooms;
+          const near = rooms.filter(rm => Math.hypot((rm.x + rm.w / 2) * CELL - this.home.x, (rm.y + rm.h / 2) * CELL - this.home.z) < 22);
+          const r = (this.homeRoom && (Math.random() < 0.75 || !near.length)) ? this.homeRoom : (near.length ? near[Math.floor(Math.random() * near.length)] : rooms[0]);
+          if (r) this.goTo((r.x + 1 + Math.random() * Math.max(1, r.w - 2)) * CELL, (r.y + 1 + Math.random() * Math.max(1, r.h - 2)) * CELL);
           if (!this.path) this.wait = 1;
         }
         if (this.followPath(dt, 1.5)) { this.path = null; this.wait = 2 + Math.random() * 4; }
@@ -134,12 +144,21 @@ export class Enemy {
       }
     }
 
-    // 动画
-    const sw = moving ? Math.sin(this.walk) * 0.6 : 0;
-    this.m.legL.rotation.x = sw; this.m.legR.rotation.x = -sw;
-    this.m.arms.rotation.x = this.state === 'engage' ? 0 : 0.5;
+    // 动画（程序动画见 soldier.js）
+    if (this.stagger > 0) { this.stagger -= dt; this.react = Math.max(this.react, FLINCH.pause); }
+    // 远距离交火且站定时有时蹲下
+    if (this.state === 'engage') { this.crouchT = (this.crouchT || 0) - dt; if (this.crouchT <= 0) { this.crouchT = 2 + Math.random() * 3; this.crouch = !moving && Math.hypot(P.x - this.x, P.z - this.z) > 12 && Math.random() < 0.5; } } else this.crouch = false;
+    if (moving) this.crouch = false;
+    const vx = dt > 0 ? (this.x - this.px) / dt : 0, vz = dt > 0 ? (this.z - this.pz) / dt : 0; this.px = this.x; this.pz = this.z;
     this.m.root.position.set(this.x, 0, this.z); this.m.root.rotation.y = this.yaw;
-    if (this.hitFlash > 0) { this.hitFlash -= dt; this.m.torso.material.emissive?.setHex(0x661100); } else this.m.torso.material.emissive?.setHex(0);
+    const ed = Math.hypot(this.x - P.x, this.z - P.z);
+    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+    const visMesh = ed < 44 && (ed < 5 || (this.x - P.x) * fx + (this.z - P.z) * fz > -2.5);
+    this.m.root.visible = visMesh;
+    if (visMesh) {
+      const pitch = this.state === 'engage' ? Math.atan2(P.eye - 0.2 - (1.45 - 0.3 * this.m.ck), ed) : 0;
+      this.m.update(dt, { vx, vz, yaw: this.yaw, aim: this.state === 'engage' || this.state === 'chase', crouch: this.crouch, pitch, reloadP: this.reloadT > 0 ? 1 - this.reloadT / (this.W.reload * 1.2) : null });
+    }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.m.flash.visible = false; }
 
     // 脚步声
@@ -147,7 +166,9 @@ export class Enemy {
   }
 
   shoot(dt, dist) {
-    const P = this.raid.player;
+    const P = this.raid.player, A = ENEMY_AIM, now = this.raid.elapsed;
+    if (now - (this.aimSeen || -9) > 0.5) this.aimT = 0; // 视线断开过：重新瞄准
+    this.aimSeen = now; this.aimT = (this.aimT || 0) + dt;
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.mag = this.W.mag; return; }
     if (this.react > 0) { this.react -= dt; return; }
     this.fireT -= dt; if (this.fireT > 0) return;
@@ -155,13 +176,15 @@ export class Enemy {
     if (this.mag <= 0) { this.reloadT = this.W.reload * 1.2; return; }
     // 点射节奏
     const interval = 60 / this.W.rpm;
-    if (this.burst <= 0) { this.burst = this.W.auto ? 3 + Math.floor(Math.random() * 4) : 1; }
+    if (this.burst <= 0) { this.burst = this.W.auto ? 3 + Math.floor(Math.random() * 4) : 1; this.burstI = 0; }
     this.burst--; this.mag--;
     this.fireT = this.burst > 0 ? interval * 1.15 : interval + 0.35 + Math.random() * 0.5;
     this.m.flash.visible = true; this.flashT = 0.05;
-    let p = this.T.acc * (dist < 8 ? 1.5 : dist < 20 ? 1 : dist < 35 ? 0.62 : 0.38);
-    if (P.moving) p *= 0.72; if (P.crouch) p *= 0.82; if (this.W.pellets > 1 && dist > 15) p *= 0.5;
-    const hit = Math.random() < Math.min(0.85, p);
+    const rf = dist < A.near ? A.nearBonus : Math.max(A.minFar, Math.pow(Math.max(0, 1 - dist / this.W.range), A.falloff));
+    const settle = A.start + (1 - A.start) * Math.min(1, this.aimT / A.settle);
+    let p = this.T.acc * rf * settle * Math.pow(A.burstDecay, this.burstI++ || 0);
+    if (P.sprinting) p *= A.sprint; else if (P.moving) p *= A.moving; if (P.crouch) p *= A.crouch;
+    const hit = Math.random() < Math.min(A.cap, p);
     this.raid.enemyFire(this, hit, dist);
   }
 }

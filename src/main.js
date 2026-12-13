@@ -10,19 +10,29 @@ import { buildScene } from './raid/render.js';
 import { gridValue, itemValue, autoAdd, removeItem } from './inventory.js';
 import { ITEMS } from './data.js';
 import * as SFX from './audio.js';
+import { Post } from './raid/post.js';
+import { qOf } from './quality.js';
+import { lightPool } from './raid/render.js';
+import { initIcons } from './ui/icons.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+initIcons(renderer);
+const post = new Post(renderer); // 局内画面后期（泛光、调色、暗角）
 
 const SKEY = 'gh-extract-settings';
 let settings = { sens: 1, vol: 0.6 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch (e) { }
 
 const app = {
-  renderer, settings, profile: loadProfile(), raid: null, menu: null,
+  renderer, post, settings, profile: loadProfile(), raid: null, menu: null, selectedMap: 'matrix',
+  applyQuality() { resize(); if (app.raid) app.raid.setLights(qOf(settings).lights); },
   saveSettings() { SFX.setVolume(settings.vol); try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) { } },
 };
 SFX.setVolume(settings.vol);
@@ -34,13 +44,15 @@ initInput(canvas);
 function buildMenuBackdrop() {
   const map = generate(20261213);
   const o = buildScene(map, renderer);
+  lightPool(o.scene, o.anchors, 6).update(N * CELL / 2, N * CELL / 2);
   const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
   app.menu = { scene: o.scene, cam, map, t: 0 };
 }
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  for (const c of [app.raid?.camera, app.menu?.cam]) if (c) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
+  const q = qOf(settings); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.maxDpr || 1.5) * q.scale); post.setQuality(q);
+  renderer.setSize(innerWidth, innerHeight, false); post.setSize(innerWidth, innerHeight);
+  for (const c of [app.raid?.camera, app.raid?.vmCam, app.menu?.cam]) if (c) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
 }
 addEventListener('resize', resize);
 
@@ -58,9 +70,10 @@ app.startRaid = () => {
   saveProfile(app.profile);
   app.screens.hide();
   loading.classList.remove('hidden'); loading.style.opacity = 1;
-  document.getElementById('ltxt').textContent = '正在潜入酒店';
+  document.getElementById('ltxt').textContent = app.selectedMap === 'matrix' ? '正在接入矩阵穹顶' : '正在潜入酒店';
   setTimeout(() => {
-    app.raid = new Raid(app); resize();
+    post.setTheme(app.selectedMap);
+    app.raid = new Raid(app, app.selectedMap); resize();
     loading.style.opacity = 0; setTimeout(() => loading.classList.add('hidden'), 350);
     document.getElementById('hud').classList.remove('hidden');
     app.screens.mode = null;
@@ -77,13 +90,20 @@ app.openLoot = c => {
 };
 app.closeLoot = () => {
   if (!app.raid) return;
-  app.raid.closeLoot(); app.screens.hide(); lostT = -0.6; lock();
+  app.raid.closeLoot(); app.screens.hide(); relock();
 };
 app.refreshLoot = () => { if (app.screens.mode === 'loot') app.screens.refresh(); };
 app.lootProgress = f => { if (app.screens.mode === 'loot') app.screens.lootProgress(f); };
-app.resume = () => { app.screens.hide(); lostT = -0.6; lock(); };
+app.resume = () => { app.screens.hide(); relock(); };
+// 重新锁定鼠标；被浏览器拒绝时不弹暂停菜单，而是提示"点击画面继续"，点一下就回到游戏
+const clickHint = document.createElement('div'); clickHint.id = 'click-hint'; clickHint.textContent = '点击画面继续'; clickHint.className = 'hidden'; document.body.appendChild(clickHint);
+let needClick = false;
+function relock() { lostT = -0.6; lock().then(ok => { if (!ok && app.raid && !app.screens.mode) { needClick = true; clickHint.classList.remove('hidden'); } }); }
+canvas.addEventListener('mousedown', () => { if (needClick && app.raid && !app.screens.mode) relock(); });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) { needClick = false; clickHint.classList.add('hidden'); } });
 
 app.endRaid = res => {
+  needClick = false; clickHint.classList.add('hidden');
   const p = app.profile, lo = p.loadout, st = p.stats;
   st.raids++; st.kills += res.kills;
   const grids = [lo.pockets, bagGrid(lo.backpack), lo.secure].filter(Boolean);
@@ -122,19 +142,22 @@ setKeyHandler(e => {
 
 // ---------- 主循环 ----------
 let last = performance.now(), lostT = 0;
+// 帧率显示（设置里打开）
+const fpsEl = document.createElement('div'); fpsEl.id = 'fps'; document.body.appendChild(fpsEl); let fpsN = 0, fpsT = 0, fpsW = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = Math.min(0.05, (now - last) / 1000); fpsN++; fpsT += now - last; fpsW = Math.max(fpsW, now - last); last = now;
+  if (fpsT > 500) { fpsEl.textContent = settings.fps ? `${Math.round(fpsN * 1000 / fpsT)} FPS · 最慢 ${fpsW.toFixed(0)} ms` : ''; fpsN = fpsT = fpsW = 0; }
   const raid = app.raid;
   if (raid && !raid.ended) {
     const mode = app.screens.mode;
     // 鼠标锁丢失（按了 Esc）→ 暂停
-    if (!mouse.locked && !mode) { lostT += dt; if (lostT > 0.3) app.screens.show('pause'); } else if (mouse.locked) lostT = 0;
+    if (!mouse.locked && !mode && !needClick) { lostT += dt; if (lostT > 0.3) app.screens.show('pause'); } else if (mouse.locked) lostT = 0;
     const paused = app.screens.mode === 'pause' || (!mouse.locked && !app.screens.mode);
     if (!paused) raid.update(dt, mouse.locked && !app.screens.mode);
-    renderer.render(raid.scene, raid.camera);
+    post.render(raid, settings.post !== false);
   } else if (raid && raid.ended) {
-    raid.player.pitch -= dt * 0.3; raid.updateCamera(dt); renderer.render(raid.scene, raid.camera);
+    raid.player.pitch -= dt * 0.3; raid.updateCamera(dt); post.render(raid, settings.post !== false);
   } else if (app.menu) {
     const m = app.menu; m.t += dt * 0.04;
     const cx = N * CELL / 2, cz = N * CELL / 2, r = N * CELL * 0.18;
