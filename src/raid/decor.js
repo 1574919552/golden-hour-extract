@@ -773,6 +773,39 @@ function grandHall(root,M,r){
   }
 }
 
+// 酒店旧墙板：把细黄铜嵌线与底色一起过滤，避免远景亚像素金属几何跳闪。
+const inlays=new Map();
+function hotelInlay(M,stone,fan,lit,rail=false){
+  const key=rail?8:+stone+2*fan+4*lit;
+  if(inlays.has(key))return inlays.get(key);
+  const base=(stone?M.onyx:M.wood).map.image;
+  const tex=wrapTex(cv(256,rail?32:256,(c)=>{
+    const w=512,h=rail?64:512;
+    c.scale(.5,.5);
+    c.drawImage(base,0,0,w,h);
+    const gold=c.createLinearGradient(0,0,w,h);
+    gold.addColorStop(0,'#a26a34');gold.addColorStop(.52,'#d7a862');gold.addColorStop(1,'#a27442');
+    if(rail){c.fillStyle=gold;c.fillRect(0,0,w,9);return;}
+    c.lineWidth=5;c.strokeStyle=gold;c.strokeRect(36,28,440,456);
+    if(fan){
+      c.save();c.translate(256,476);c.lineWidth=4;
+      for(let j=-5;j<=5;j++){
+        c.save();c.rotate(j*.24);c.beginPath();c.moveTo(0,-18);c.lineTo(0,-165);c.stroke();c.restore();
+      }
+      c.restore();
+    }
+    if(lit){
+      const g=c.createRadialGradient(256,286,0,256,286,166);
+      g.addColorStop(0,'#ffd397aa');g.addColorStop(.46,'#ffb3553c');g.addColorStop(1,'#ffb35500');
+      c.fillStyle=g;c.fillRect(0,0,w,h);
+    }
+  }),1,true);
+  tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=2;
+  const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.6,color:new THREE.Color().setScalar(lit?1.52:1.24),emissive:0x100905});
+  inlays.set(key,mat);
+  return mat;
+}
+
 export function decorate(scene, map, wallCells, isFloor) {
   const M = propMats(), root = new THREE.Group(), isM = map.theme === 'matrix';
   const ledMat = isM ? M.cyanLed : M.led;
@@ -867,15 +900,8 @@ export function decorate(scene, map, wallCells, isFloor) {
       } else {
         const room=map.rooms.find(r=>x+dx>=r.x&&x+dx<r.x+r.w&&y+dy>=r.y&&y+dy<r.y+r.h);
         const quiet=['vault','office','suite'].includes(room?.type);
-        add(f,B(1.99,2.02,.012),quiet?M.onyx:M.wood,0,2.04,.007);
-        for(const s of [-1,1]){
-          add(f,B(.015,1.82,.012),M.brass,s*.86,2.04,.017);
-          add(f,B(1.74,.015,.012),M.brass,0,2.04+s*.9,.017);
-        }
-        if((x+y)%3===0)for(let j=-5;j<=5;j++){
-          const t=j*.24;
-          add(f,B(.014,.57,.012),M.brass,.37*Math.sin(t),1.18+.37*Math.cos(t),.018,0,0,-t);
-        }
+        const lit=(x*7+y*3)%4===0;
+        add(f,new THREE.PlaneGeometry(2,2.02),hotelInlay(M,quiet,(x+y)%3===0,lit),0,2.04,.014);
       }
     }
     if (ext) continue;
@@ -887,8 +913,11 @@ export function decorate(scene, map, wallCells, isFloor) {
         add(s, B(0.05, 0.2, 0.09), M.black, -CELL / 2 + 0.3, 0.31, 0.045);
         add(s, B(CELL, 0.012, 0.012), M.cyanLed, 0, 0.06, 0.012);
       } else {
-        add(s, B(CELL, 0.15, 0.026), M.wood, 0, 0.075, 0.013); add(s, B(CELL, 0.012, 0.032), M.brass, 0, 0.152, 0.016);
-        add(s, B(CELL, 0.045, 0.03), M.wood, 0, 0.99, 0.015); add(s, B(CELL, 0.008, 0.034), M.brass, 0, 1.016, 0.017);
+        const rail=hotelInlay(M,false,false,false,true);
+        for(const [h,y] of [[.15,.075],[.07,.997]]){
+          add(s,B(CELL,h,.03),M.wood,0,y,.015);
+          add(s,new THREE.PlaneGeometry(CELL,h),rail,0,y,.033);
+        }
       }
     }
     if ((x * 7 + y * 3) % 4 === 0) {
@@ -900,6 +929,7 @@ export function decorate(scene, map, wallCells, isFloor) {
         add(s, B(0.1, 0.22, 0.03), M.brass, 0, 1.85, 0.015); add(s, Cy(0.012, 0.12, 6), M.brass, 0, 1.85, 0.08, Math.PI / 2);
         add(s, Cy(0.09, 0.16, 14, 0.06, true), M.shade, 0, 1.95, 0.14);
       }
+      if(!isM)continue; // 酒店壁灯光晕已烘入墙面
       const wo = new THREE.Object3D(); wo.position.set(px + dx * 0.025, 1.88, pz + dy * 0.025); wo.rotation.y = ry; wo.updateMatrix(); washMats.push(wo.matrix);
     } else if ((x * 5 + y * 11) % 6 === 0 && map.at(x + dx, y + dy) === 0) {
       const s = sub(root, px, pz, ry);
