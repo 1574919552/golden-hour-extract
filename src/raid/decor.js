@@ -659,6 +659,18 @@ export function decorate(scene, map, wallCells, isFloor) {
       add(s, B(0.028, WALL_H - 0.5, 0.03), M.cyanLed, ox, WALL_H / 2, ext ? 0.1 : 0.05);
     }
     if (ext) continue;
+    // 墙脚和墙腰的立体线脚：酒店是木踢脚 + 黄铜压条 + 木腰线；矩阵图是贴墙走的两根线管和卡箍
+    {
+      const s = sub(root, px, pz, ry);
+      if (isM) {
+        for (const [y, r] of [[0.26, 0.028], [0.36, 0.02]]) add(s, Cy(r, CELL, 8), M.darkMetal, 0, y, 0.05, 0, 0, Math.PI / 2);
+        add(s, B(0.05, 0.2, 0.09), M.black, -CELL / 2 + 0.3, 0.31, 0.045);
+        add(s, B(CELL, 0.012, 0.012), M.cyanLed, 0, 0.06, 0.012);
+      } else {
+        add(s, B(CELL, 0.15, 0.026), M.wood, 0, 0.075, 0.013); add(s, B(CELL, 0.012, 0.032), M.brass, 0, 0.152, 0.016);
+        add(s, B(CELL, 0.045, 0.03), M.wood, 0, 0.99, 0.015); add(s, B(CELL, 0.008, 0.034), M.brass, 0, 1.016, 0.017);
+      }
+    }
     if ((x * 7 + y * 3) % 4 === 0) {
       const s = sub(root, px, pz, ry);
       if (isM) {
@@ -674,6 +686,20 @@ export function decorate(scene, map, wallCells, isFloor) {
       add(s, B(1.15, 0.85, 0.04), isM ? M.ceramic : M.wood, 0, 1.88, 0.02);
       add(s, B(1.06, 0.76, 0.045), isM ? M.steel : M.brass, 0, 1.88, 0.022);
       add(s, B(1.0, 0.7, 0.05), artMat, 0, 1.88, 0.025);
+    } else if ((x * 3 + y * 7) % 5 === 0) {
+      const s = sub(root, px, pz, ry);
+      if (isM) {
+        // 壁挂数据屏：金属边框 + 滚动的数据画面 + 下沿灯条
+        add(s, B(1.14, 0.7, 0.05), M.darkMetal, 0, 1.75, 0.025);
+        add(s, B(1.04, 0.6, 0.052), wallScreen(), 0, 1.75, 0.027);
+        add(s, B(0.9, 0.014, 0.02), M.cyanLed, 0, 1.38, 0.05);
+      } else {
+        // 壁柱：木柱身 + 黄铜柱头和柱础 + 中间凹槽
+        add(s, B(0.36, WALL_H - 0.5, 0.07), M.wood, 0, (WALL_H - 0.5) / 2, 0.035);
+        for (const sx of [-0.09, 0, 0.09]) add(s, B(0.025, WALL_H - 1.3, 0.074), M.dark, sx, (WALL_H - 0.5) / 2 + 0.1, 0.036);
+        add(s, B(0.44, 0.1, 0.1), M.brass, 0, WALL_H - 0.5, 0.05); add(s, B(0.4, 0.05, 0.09), M.brass, 0, WALL_H - 0.43, 0.045);
+        add(s, B(0.42, 0.2, 0.09), M.wood, 0, 0.1, 0.045); add(s, B(0.43, 0.015, 0.095), M.brass, 0, 0.205, 0.047);
+      }
     }
   }
   if (washMats.length) {
@@ -687,8 +713,94 @@ export function decorate(scene, map, wallCells, isFloor) {
     washMats.forEach((m, i) => wm.setMatrixAt(i, m));
     scene.add(wm);
   }
-  if (isM) sciDecor(scene, root, map, M);
+  if (isM) sciDecor(scene, root, map, M); else hotelDecor(scene, map, M);
+  if (isM) floorVents(scene, map, M);
   bakeWorld(root, scene);
+}
+
+// 矩阵图壁挂屏：一张数据画面贴图，纹理坐标随时间向上滚动
+let WS = null, WSF = null;
+function wallScreen() {
+  if (WS) { if (!ANIM.includes(WSF)) ANIM.push(WSF); return WS; }
+  const t = wrapTex(cv(256, 256, (c, w, h) => {
+    c.fillStyle = '#061214'; c.fillRect(0, 0, w, h);
+    c.font = 'bold 10px monospace';
+    for (let y = 8; y < h; y += 12) {
+      const r = R(); c.fillStyle = r < 0.15 ? 'rgba(232,168,72,0.85)' : r < 0.6 ? 'rgba(76,232,216,0.75)' : 'rgba(76,232,216,0.35)';
+      let line = ''; for (let i = 0; i < 30; i++) line += R() < 0.2 ? ' ' : '0123456789ABCDEF'[(R() * 16) | 0];
+      c.fillText(line, 8, y);
+    }
+    c.strokeStyle = 'rgba(108,245,230,0.9)'; c.lineWidth = 2; c.beginPath();
+    for (let x = 140; x < w - 8; x += 4) c.lineTo(x, 200 + Math.sin(x * 0.11) * 14 + (R() - 0.5) * 8);
+    c.stroke();
+  }), 1, true);
+  WS = S({ map: t, emissiveMap: t, emissive: 0x7af8ea, emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.2 });
+  WSF = tt => { t.offset.y = (tt * 0.035) % 1; }; ANIM.push(WSF);
+  return WS;
+}
+
+// ---------- 至日酒店：房间地毯、走廊长条地毯 ----------
+function hotelDecor(scene, map, M) {
+  const inRoom = (x, y) => map.rooms.find(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
+  const rugTex = wrapTex(cv(512, 512, (c, w, h) => {
+    c.fillStyle = '#5a1418'; c.fillRect(0, 0, w, h);
+    const band = (o, wd, col) => { c.strokeStyle = col; c.lineWidth = wd; c.strokeRect(o, o, w - 2 * o, h - 2 * o); };
+    band(10, 10, '#9a7440'); band(24, 6, '#2a0b0c'); band(42, 22, '#6a2219'); band(58, 3, '#b8915a');
+    c.fillStyle = 'rgba(190,150,90,0.7)';
+    for (let i = 0; i < 16; i++) { const t = (i + 0.5) / 16 * (w - 88) + 44; for (const [x, y] of [[t, 44], [t, h - 44], [44, t], [w - 44, t]]) { c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 7, y); c.lineTo(x, y + 7); c.lineTo(x - 7, y); c.fill(); } }
+    c.save(); c.translate(w / 2, h / 2);
+    for (let k = 0; k < 3; k++) { c.strokeStyle = k === 1 ? '#2a0b0c' : '#c9a05a'; c.lineWidth = 6 - k * 1.5; c.beginPath(); for (let a = 0; a <= 64; a++) { const t = a / 64 * Math.PI * 2, r = (110 - k * 28) * (1 + 0.12 * Math.cos(t * 8)); c.lineTo(Math.cos(t) * r, Math.sin(t) * r * 0.7); } c.stroke(); }
+    c.fillStyle = '#d9b46a'; c.beginPath(); c.arc(0, 0, 16, 0, 7); c.fill(); c.restore();
+    c.fillStyle = 'rgba(217,180,106,0.35)';
+    for (let i = 0; i < 60; i++) { const x = 90 + R() * (w - 180), y = 90 + R() * (h - 180); if (Math.hypot(x - w / 2, (y - h / 2) / 0.7) < 130) continue; c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill(); }
+    grain(c, w, h, 18);
+  }), 1, true);
+  const runTex = wrapTex(cv(128, 256, (c, w, h) => {
+    c.fillStyle = '#4a1216'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#93703f'; c.fillRect(6, 0, 6, h); c.fillRect(w - 12, 0, 6, h);
+    c.fillStyle = '#2a0b0c'; c.fillRect(18, 0, 4, h); c.fillRect(w - 22, 0, 4, h);
+    c.strokeStyle = 'rgba(160,122,70,0.7)'; c.lineWidth = 2;
+    for (let y = 32; y < h; y += 64) { c.beginPath(); c.moveTo(w / 2, y - 13); c.lineTo(w / 2 + 11, y); c.lineTo(w / 2, y + 13); c.lineTo(w / 2 - 11, y); c.closePath(); c.stroke(); }
+    c.fillStyle = 'rgba(160,122,70,0.6)'; for (let y = 32; y < h; y += 64) { c.beginPath(); c.arc(w / 2, y, 3, 0, 7); c.fill(); c.fillRect(30, y - 1, 12, 2); c.fillRect(w - 42, y - 1, 12, 2); }
+    grain(c, w, h, 16);
+  }), 1, true);
+  const mat = map => { const m = S({ map, roughness: 0.96, normalMap: M.fabric.normalMap, normalScale: new V2(0.5, 0.5) }); m.polygonOffset = true; m.polygonOffsetFactor = -2; return m; };
+  const rugM = mat(rugTex), runM = mat(runTex);
+  for (const r of map.rooms) {
+    if (!['lobby', 'gallery', 'bar', 'vault'].includes(r.type) || r.w < 3 || r.h < 3) continue;
+    // 大房间按约 11 米一块铺几张地毯，形成几个会客区
+    const W = r.w * CELL, D = r.h * CELL, nx = Math.max(1, Math.round(W / 11)), nz = Math.max(1, Math.round(D / 11));
+    const w = Math.min(W / nx - 2.4, 7.5), d = Math.min(D / nz - 2.4, 6);
+    if (w < 2 || d < 2) continue;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), rugM); m.rotation.x = -Math.PI / 2;
+      m.position.set(r.x * CELL + W * (i + 0.5) / nx, 0.006, r.y * CELL + D * (j + 0.5) / nz); scene.add(m); regHide(m);
+    }
+  }
+  const ms = [], o = new THREE.Object3D();
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    if (map.at(x, y) === 1 || inRoom(x, y)) continue;
+    const ox = map.at(x - 1, y) !== 1 && map.at(x + 1, y) !== 1, oz = map.at(x, y - 1) !== 1 && map.at(x, y + 1) !== 1;
+    if (ox === oz) continue;
+    o.position.set((x + 0.5) * CELL, 0.005, (y + 0.5) * CELL); o.rotation.set(-Math.PI / 2, 0, ox ? Math.PI / 2 : 0); o.updateMatrix(); ms.push(o.matrix.clone());
+  }
+  if (ms.length) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, CELL), runM, ms.length); ms.forEach((m, i) => im.setMatrixAt(i, m)); scene.add(im); regHide(im); }
+}
+
+// ---------- 矩阵图：地面散热格栅（下面透出青光） ----------
+function floorVents(scene, map, M) {
+  const t = wrapTex(cv(128, 64, (c, w, h) => {
+    c.fillStyle = '#0d1214'; c.fillRect(0, 0, w, h);
+    for (let x = 8; x < w - 8; x += 8) { const g = c.createLinearGradient(0, 8, 0, h - 8); g.addColorStop(0, '#0a3a38'); g.addColorStop(0.5, '#38d8c8'); g.addColorStop(1, '#0a3a38'); c.fillStyle = g; c.fillRect(x, 8, 4, h - 16); }
+    c.strokeStyle = '#2a3236'; c.lineWidth = 3; c.strokeRect(2, 2, w - 4, h - 4);
+  }), 1, true);
+  const m = S({ map: t, emissiveMap: t, emissive: 0x9ffff0, emissiveIntensity: 0.6, roughness: 0.4, metalness: 0.6 }); m.polygonOffset = true; m.polygonOffsetFactor = -2;
+  const ms = [], o = new THREE.Object3D();
+  for (const r of map.rooms) for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+    if (map.at(x, y) !== 0 || ((x * 13 + y * 7) % 9) !== 0) continue;
+    o.position.set((x + 0.5) * CELL, 0.005, (y + 0.5) * CELL); o.rotation.set(-Math.PI / 2, 0, (x + y) % 2 ? Math.PI / 2 : 0); o.updateMatrix(); ms.push(o.matrix.clone());
+  }
+  if (ms.length) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 0.6), m, ms.length); ms.forEach((mm, i) => im.setMatrixAt(i, mm)); scene.add(im); regHide(im); }
 }
 
 // ---------- 矩阵图：天花板电缆桥架、下垂电缆、玻璃地板冷却池 ----------
