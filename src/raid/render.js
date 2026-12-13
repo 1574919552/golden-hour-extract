@@ -106,7 +106,7 @@ export function buildScene(map, renderer) {
     if (!nf) continue;
     // 倒影强度 / 湿润度：矩阵穹顶的黑曜石地面像刚下过雨一样反光
     const LK = isM ? [[0, 0], [0.3, 0], [1.0, 0.6], [0.65, 0.35]] : [[0, 0], [0.3, 0.1], [0.75, 0.25], [0.5, 0.15]];
-    floorLook(FMS[kind], LK[kind][0], LK[kind][1]);
+    floorLook(FMS[kind], LK[kind][0], LK[kind][1], isM && kind === 2 ? 1.0 : 0);
     const floors = new THREE.InstancedMesh(fGeo, FMS[kind], nf); refl.hide.push(floors);
     floors.receiveShadow = true;
     let k = 0;
@@ -159,7 +159,7 @@ export function buildScene(map, renderer) {
   const intWalls = wallCells.filter(([x, y]) => !extWinSet.has(y * N + x));
   const extWalls = wallCells.filter(([x, y]) => extWinSet.has(y * N + x));
   const wGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL); wGeo.translate(0, WALL_H / 2, 0);
-  const wmMat = wallLook(wallMat(theme));
+  const wmMat = wallLook(wallMat(theme), isM);
   if (intWalls.length) {
     const walls = new THREE.InstancedMesh(wGeo, wmMat, intWalls.length);
     walls.castShadow = true; walls.receiveShadow = true;

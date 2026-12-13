@@ -60,15 +60,20 @@ const WPOS_V = `
 
 // 地面材质：叠加真实倒影（按粗糙度模糊、按法线贴图扰动、菲涅尔），并乘上烘焙的接触阴影
 // k：倒影强度（湿滑黑曜石 ≈ 1，木地板 ≈ 0.35）；wet：额外降低粗糙度的程度
-export function floorLook(mat, k, wet = 0) {
+export function floorLook(mat, k, wet = 0, seam = 0) {
   if (mat.userData.look) return mat; mat.userData.look = true;
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LU, { uReflK: { value: k }, uWet: { value: wet } });
+    Object.assign(sh.uniforms, LU, { uReflK: { value: k }, uWet: { value: wet }, uSeam: { value: seam } });
     sh.vertexShader = 'uniform mat4 uReflMat; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + WPOS_V);
-    sh.fragmentShader = 'uniform sampler2D tRefl, tAO; uniform float uReflOn, uReflK, uWorld, uWet; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform sampler2D tRefl, tAO; uniform float uReflOn, uReflK, uWorld, uWet, uSeam; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = max(0.03, roughnessFactor * (1.0 - uWet));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
   float lkAO = texture2D(tAO, vLkW.xz / uWorld).r;
+  // 石材拼缝：uSeam 为砖块边长（米），0 表示不画
+  float lkSeam = 0.0;
+  if (uSeam > 0.0) { vec2 sq = vLkW.xz / uSeam, sd = abs(fract(sq + 0.5) - 0.5) * uSeam, sw = max(fwidth(vLkW.xz), vec2(1e-4));
+    lkSeam = max(1.0 - smoothstep(0.0025, 0.0025 + sw.x * 1.5, sd.x), 1.0 - smoothstep(0.0025, 0.0025 + sw.y * 1.5, sd.y)); }
+  lkAO *= 1.0 - lkSeam * 0.8;
   reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.6);
   reflectedLight.indirectSpecular *= lkAO * mix(1.0, 0.12, uReflOn * min(1.0, uReflK * 1.5)); // 有真实倒影时，环境贴图的假反光大幅减弱`)
       .replace('#include <opaque_fragment>', `
@@ -77,7 +82,7 @@ export function floorLook(mat, k, wet = 0) {
     float rr = roughnessFactor;
     vec3 rc = textureLod(tRefl, ruv, rr * 8.0).rgb;
     float fr = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
-    float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO);
+    float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
     outgoingLight = outgoingLight * (1.0 - s * 0.5) + rc * s;
   }
   #include <opaque_fragment>`);
@@ -87,16 +92,27 @@ export function floorLook(mat, k, wet = 0) {
 }
 
 // 墙：墙脚和天花板交界处变暗（接触阴影）
-export function wallLook(mat) {
+export function wallLook(mat, panels = false) {
   if (mat.userData.look) return mat; mat.userData.look = true;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uReflMat = LU.uReflMat;
     sh.vertexShader = 'uniform mat4 uReflMat; varying vec3 vLkW; varying vec4 vLkR;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + WPOS_V);
     sh.fragmentShader = 'varying vec3 vLkW;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
   float lkAO = mix(0.45, 1.0, smoothstep(0.0, 0.7, vLkW.y)) * mix(0.6, 1.0, smoothstep(${WALL_H.toFixed(2)}, ${(WALL_H - 0.6).toFixed(2)}, vLkW.y));
-  reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.5); reflectedLight.indirectSpecular *= lkAO;`);
+  reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.5); reflectedLight.indirectSpecular *= lkAO;` + (panels ? `
+  // 金属墙板分缝：竖缝每 1 米，横缝在踢脚线、腰线和顶线；缝本身压暗，缝上沿留一条细高光模拟倒角
+  float pwA = vLkW.x + vLkW.z, pfw = max(fwidth(pwA), 1e-4), pfy = max(fwidth(vLkW.y), 1e-4);
+  float pvx = abs(fract(pwA + 0.5) - 0.5);
+  float pv = 1.0 - smoothstep(0.004, 0.004 + pfw * 1.5, pvx);
+  float ph = 0.0, pe = 0.0;
+  for (int i = 0; i < 3; i++) { float y = i == 0 ? 0.12 : (i == 1 ? 1.05 : 2.75); float d = vLkW.y - y;
+    ph = max(ph, 1.0 - smoothstep(0.004, 0.004 + pfy * 1.5, abs(d)));
+    pe = max(pe, (1.0 - smoothstep(0.0, pfy * 1.5, abs(d - 0.009)))); }
+  float pseam = max(pv, ph);
+  reflectedLight.directDiffuse *= 1.0 - pseam * 0.85; reflectedLight.indirectDiffuse *= 1.0 - pseam * 0.85; reflectedLight.indirectSpecular *= 1.0 - pseam * 0.9;
+  reflectedLight.directSpecular += vec3(0.05, 0.09, 0.09) * pe * (1.0 - pv);` : ''));
   };
-  mat.customProgramCacheKey = () => 'wallLook';
+  mat.customProgramCacheKey = () => 'wallLook' + (panels ? 'P' : '');
   return mat;
 }
 
