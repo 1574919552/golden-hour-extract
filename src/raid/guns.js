@@ -85,12 +85,14 @@ export function gunMats() {
   const poly = c => S({ color: c, metalness: 0.05, roughness: 0.88, roughnessMap: rStip, normalMap: nStip, normalScale: new V2(0.45, 0.45) });
   MATS = {
     steel: S({ color: 0x1c1e22, metalness: 0.88, roughness: 0.60, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.25, 0.25) }),
-    alum: S({ color: 0x24272c, metalness: 0.78, roughness: 0.66, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.18, 0.18) }),
+    alum: S({ color: 0x2c3036, metalness: 0.78, roughness: 0.56, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.18, 0.18) }),
     alumD: S({ color: 0x2d3036, metalness: 0.76, roughness: 0.44, side: THREE.DoubleSide }),
     poly: poly(0x222428), tan: poly(0x8c7758), odg: poly(0x4b513b),
     cera: S({ color: 0x33373d, metalness: 0.4, roughness: 0.46, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.2, 0.2) }), // 陶瓷涂层套筒
     edge: S({ color: 0x4a4f56, metalness: 0.92, roughness: 0.3, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.2, 0.2) }),
     stip: S({ color: 0x1a1b1e, metalness: 0.05, roughness: 0.95, normalMap: nStip, normalScale: new V2(1.4, 1.4) }),
+    stipTan: S({ color: 0x7c6a4f, metalness: 0.05, roughness: 0.95, normalMap: nStip, normalScale: new V2(1.6, 1.6) }),
+    stipOdg: S({ color: 0x444a35, metalness: 0.05, roughness: 0.95, normalMap: nStip, normalScale: new V2(1.6, 1.6) }),
     brassD: S({ color: 0x6e5a36, metalness: 0.9, roughness: 0.42 }),
     serial: S({ map: serialTex, transparent: true, roughness: 0.5, metalness: 0.4 }),
     wood: S({ map: wood, roughness: 0.5, metalness: 0, normalMap: nFine, normalScale: new V2(0.15, 0.15) }),
@@ -198,6 +200,43 @@ function bake(group) {
   for (const [m, gs] of by) { const g = mergeGeometries(gs); gs.forEach(x => x.dispose()); group.add(new THREE.Mesh(g, m)); }
 }
 const part = (g, name, parts) => { const p = new THREE.Group(); p.name = name; g.add(p); parts[name] = p; return p; };
+
+// ---------- 细节：刻线、倒角高光、螺丝、M-LOK 槽、颗粒防滑面、刻印 ----------
+const SER = {};
+function serialMat(text) {
+  if (SER[text]) return SER[text];
+  const t = drawTex(256, 32, (c, w, h) => { c.clearRect(0, 0, w, h); c.font = 'bold 17px monospace'; c.fillStyle = 'rgba(190,200,206,0.75)'; c.textBaseline = 'middle'; c.fillText(text, 4, h / 2); }, 1);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(1, 1);
+  return (SER[text] = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.5, metalness: 0.4 }));
+}
+// 两侧对称：沿枪管的刻线、竖向分缝、倒角高光
+function etch(g, M, x, v, u0, u1, h = 0.0011) { for (const s of [-1, 1]) { mk(g, Bx(0.0008, h, u1 - u0), M.bore, s * x, v, (u0 + u1) / 2); mk(g, Bx(0.0006, 0.0005, u1 - u0), M.edge, s * x, v - h * 0.5 - 0.00025, (u0 + u1) / 2); } }
+function etchV(g, M, x, v0, v1, u, w = 0.0011) { for (const s of [-1, 1]) { mk(g, Bx(0.0008, v1 - v0, w), M.bore, s * x, (v0 + v1) / 2, u); mk(g, Bx(0.0006, v1 - v0, 0.0005), M.edge, s * x, (v0 + v1) / 2, u + w * 0.5 + 0.00025); } }
+function hiEdge(g, M, x, v, u0, u1) { for (const s of [-1, 1]) mk(g, Bx(0.0007, 0.0007, u1 - u0), M.edge, s * x, v, (u0 + u1) / 2); }
+// 一字螺丝（两侧）
+function screw(g, M, x, v, u, r = 0.0022) {
+  for (const s of [-1, 1]) { mk(g, C(r, 0.003, 10), M.edge, s * x + 0.0015, v, u, 0, Math.PI / 2); mk(g, Bx(0.0008, r * 1.5, 0.0006), M.bore, s * (x + 0.0016), v, u, 0.6); }
+}
+// 八棱护木的 M-LOK 长圆槽：两侧 + 底面 + 斜下面（隔一个）
+function mlokRail(g, M, R, v, u0, n, step, len) {
+  const f = R * Math.cos(Math.PI / 8), d = f * Math.SQRT1_2;
+  for (let i = 0; i < n; i++) {
+    const u = u0 + i * step;
+    for (const s of [-1, 1]) {
+      mk(g, RB(0.0016, 0.0062, len, 0.0016), M.bore, s * f, v, u);
+      if (i % 2 === 0) mk(g, RB(0.0016, 0.0055, len * 0.8, 0.0016), M.bore, s * d, v - d, u, 0, 0, -s * Math.PI / 4);
+    }
+    mk(g, RB(0.0062, 0.0016, len, 0.0016), M.bore, 0, v - f, u);
+  }
+  mk(g, C(R * 1.01, 0.004, 8), M.edge, 0, v, u0 + (n - 1) * step + len, 0, 0, Math.PI / 8);
+}
+function stipple(g, M, pts, x, mat = M.stip) { for (const s of [-1, 1]) mk(g, P(pts, 0.0016, 0.0005), mat, s * x, 0, 0); }
+function serial(g, text, x, v, u, w, h, left = false) {
+  const m = mk(g, new THREE.PlaneGeometry(w, h), serialMat(text), left ? -x : x, v, u, 0, left ? -Math.PI / 2 : Math.PI / 2); m.userData.keep = true; return m;
+}
+// 滚花：一串暗色细环
+function knurl(g, M, r, v, u0, n, step, seg = 16) { for (let i = 0; i < n; i++) mk(g, C(r, step * 0.4, seg), M.bore, 0, v, u0 + i * step); }
+function qd(g, M, x, v, u) { mk(g, new THREE.TorusGeometry(0.0055, 0.0012, 6, 16), M.steel, x, v, u, 0, Math.PI / 2); }
 
 // ---------- 手和前臂 ----------
 // 沿 a→b 方向放一个零件（几何体的 z 轴对准该方向），t 为位置比例
@@ -346,7 +385,7 @@ const BUILD = {
 
   // 冲锋枪：紧凑机匣 + 管式红点
   vesper(g, M, parts) {
-    mk(g, P([[-0.13, -0.032], [0.17, -0.032], [0.176, -0.025], [0.176, 0.022], [0.166, 0.03], [-0.12, 0.03], [-0.13, 0.022]], 0.042, 0.004), M.alum);
+    mk(g, P([[-0.13, -0.032], [0.17, -0.032], [0.176, -0.025], [0.176, 0.022], [0.166, 0.03], [-0.12, 0.03], [-0.13, 0.022]], 0.042, 0.004), M.cera);
     mk(g, P([[-0.08, -0.03], [0.032, -0.03], [0.032, -0.045], [-0.08, -0.045]], 0.036, 0.003), M.poly);
     mk(g, P([[-0.077, -0.04], [-0.03, -0.04], [-0.046, -0.135], [-0.095, -0.13], [-0.086, -0.07]], 0.03, 0.005), M.poly);
     guard(g, M, M.poly, -0.028, 0.03, -0.044, -0.07);
@@ -355,7 +394,6 @@ const BUILD = {
     mk(mag, P([[0.041, -0.058], [0.093, -0.058], [0.104, -0.205], [0.054, -0.208]], 0.024, 0.002), M.steel);
     mk(mag, Bx(0.028, 0.01, 0.055), M.poly, 0, -0.209, 0.079, 0.07);
     mk(g, C(0.024, 0.12, 8), M.poly, 0, -0.004, 0.176, 0, 0, Math.PI / 8);
-    for (let i = 0; i < 4; i++) mk(g, Bx(0.0455, 0.005, 0.016), M.bore, 0, -0.004, 0.2 + i * 0.024);
     mk(g, C(0.008, 0.06), M.steel, 0, 0, 0.29); mk(g, C(0.012, 0.036), M.steel, 0, 0, 0.35); mk(g, C(0.0048, 0.002), M.bore, 0, 0, 0.386);
     rail(g, M, -0.11, 0.165, 0.03);
     // 管式红点：开口镜筒 + 前镜片 + 红点 + 折叠机械照门 + 侧面刻字铭牌
@@ -372,7 +410,24 @@ const BUILD = {
     mk(g, C(0.005, 0.026), M.steel, -0.034, 0.018, 0.14, 0, Math.PI / 2);
     mk(g, Bx(0.002, 0.016, 0.036), M.bore, 0.0212, 0.008, 0.03);
     const bolt = part(g, 'bolt', parts); mk(bolt, Bx(0.002, 0.011, 0.03), M.steel, 0.0205, 0.008, 0.03);
-    return { sightH: 0.065, eyeU: 0, eyeDist: 0.2, muzzleU: 0.39, grip: [-0.06, -0.082], tilt: 0.28, trigV: -0.052, fore: [0.215, -0.03], foreR: 0.024, magAt: [0.068, -0.075], hip: [0.084, -0.132, -0.30] };
+    // 细节：机匣倒角高光、刻线分缝、螺丝、刻印、护木 M-LOK、颗粒握把、弹匣观察孔、消焰器开槽、枪托挂点
+    hiEdge(g, M, 0.0192, 0.0302, -0.11, 0.16);
+    etch(g, M, 0.0211, 0.019, -0.118, 0.158); etch(g, M, 0.0211, -0.024, -0.118, 0.02);
+    etchV(g, M, 0.0211, -0.028, 0.026, 0.125); etchV(g, M, 0.0211, -0.028, 0.026, -0.098);
+    screw(g, M, 0.0205, 0.012, -0.108); screw(g, M, 0.0205, -0.014, 0.155);
+    serial(g, 'VESPER 9MM GH-1182', 0.0213, -0.012, 0.085, 0.05, 0.0062, true);
+    etch(g, M, 0.0181, -0.039, -0.075, 0.028); etch(g, M, 0.0171, -0.05, 0.042, 0.094);
+    mk(g, RB(0.003, 0.005, 0.016, 0.0012), M.steel, -0.019, -0.036, -0.03, 0.3);
+    for (let i = 0; i < 3; i++) mk(g, Bx(0.0008, 0.0016, 0.0016), M.edge, -0.0186, -0.031, -0.041 + i * 0.008);
+    stipple(g, M, [[-0.042, -0.05], [-0.052, -0.12], [-0.088, -0.116], [-0.08, -0.064]], 0.0155);
+    mlokRail(g, M, 0.024, -0.004, 0.19, 4, 0.027, 0.016);
+    mk(g, C(0.0123, 0.002), M.bore, 0, 0, 0.352);
+    for (const rz of [0, Math.PI / 2]) mk(g, Bx(0.0255, 0.0024, 0.018), M.bore, 0, 0, 0.377, 0, 0, rz);
+    for (let i = 0; i < 5; i++) mk(mag, C(0.0018, 0.003, 8), M.bore, 0.0135, -0.082 - i * 0.025, 0.07 + 0.0125 * (0.024 + i * 0.025) / 0.148, 0, Math.PI / 2);
+    for (let i = 0; i < 5; i++) mk(mag, C(0.0018, 0.003, 8), M.bore, -0.0105, -0.082 - i * 0.025, 0.07 + 0.0125 * (0.024 + i * 0.025) / 0.148, 0, Math.PI / 2);
+    qd(g, M, -0.019, -0.055, -0.322);
+    for (let i = 0; i < 8; i++) mk(g, Bx(0.035, 0.0012, 0.002), M.bore, 0, -0.06 + i * 0.012, -0.3392);
+    return { sightH: 0.065, eyeU: 0, eyeDist: 0.2, muzzleU: 0.39, grip: [-0.06, -0.082], tilt: 0.28, trigV: -0.052, fore: [0.215, -0.03], foreR: 0.024, magAt: [0.068, -0.075], hip: [0.092, -0.142, -0.37] };
   },
 
   // 突击步枪：AR 式上下机匣、自由浮动护木、全息瞄具
@@ -388,10 +443,7 @@ const BUILD = {
     mk(g, P([[-0.355, -0.074], [-0.31, -0.074], [-0.2, -0.022], [-0.17, -0.02], [-0.17, 0.028], [-0.2, 0.034], [-0.355, 0.04]], 0.04, 0.005), M.tan);
     mk(g, Bx(0.042, 0.118, 0.012), M.rubber, 0, -0.017, -0.36);
     mk(g, C(0.025, 0.3, 8), M.alum, 0, 0.002, 0.125, 0, 0, Math.PI / 8);
-    for (let i = 0; i < 5; i++) {
-      mk(g, Bx(0.0465, 0.006, 0.024), M.bore, 0, -0.002, 0.16 + i * 0.05);
-      mk(g, Bx(0.047, 0.005, 0.02), M.bore, 0, 0.012, 0.16 + i * 0.05);
-    }
+    mlokRail(g, M, 0.025, 0.002, 0.15, 6, 0.046, 0.024);
     rail(g, M, -0.1, 0.125, 0.03); rail(g, M, 0.13, 0.42, 0.024);
     mk(g, C(0.0085, 0.08), M.steel, 0, 0, 0.42);
     // 消音器 + 前折叠准星 + 加宽 T 型拉机柄
@@ -419,6 +471,24 @@ const BUILD = {
     const win = mk(g, Bx(0.033, 0.042, 0.002), M.clear, 0, 0.074, 0.056); win.userData.keep = true;
     const ring = mk(g, new THREE.TorusGeometry(0.0045, 0.00035, 6, 32), M.dot, 0, 0.074, 0.055); ring.userData.keep = true;
     const dot = mk(g, new THREE.SphereGeometry(0.0006, 6, 4), M.dot, 0, 0.074, 0.055); dot.userData.keep = true;
+    // 细节：上机匣倒角高光、上下机匣分缝、前推辅助、防尘盖铰链、快慢机标记、刻印、颗粒握把、城堡螺母、枪托刻线与挂点、消音器滚花、弹匣底板
+    hiEdge(g, M, 0.0136, 0.0302, -0.098, 0.122);
+    etch(g, M, 0.0152, -0.0062, -0.09, 0.108, 0.0011); etch(g, M, 0.0152, 0.022, -0.095, 0.12);
+    etch(g, M, 0.0142, -0.064, 0.04, 0.095);
+    mk(g, RB(0.008, 0.009, 0.022, 0.003), M.alum, 0.0172, 0.013, -0.055); mk(g, C(0.0042, 0.004, 12), M.edge, 0.0172, 0.013, -0.07);
+    mk(g, C(0.0012, 0.05, 8), M.steel, 0.0157, -0.0015, -0.005);
+    for (let i = 0; i < 3; i++) mk(g, Bx(0.0008, 0.0016, 0.0016), M.edge, -0.0152, -0.013, -0.066 + i * 0.011);
+    serial(g, 'HALCYON 5.56 GH-2290', 0.0143, -0.048, 0.066, 0.046, 0.0056, true);
+    screw(g, M, 0.0225, 0.045, 0.066, 0.0018);
+    stipple(g, M, [[-0.036, -0.052], [-0.047, -0.118], [-0.08, -0.114], [-0.07, -0.062]], 0.0155, M.stipTan);
+    mk(g, C(0.0175, 0.006, 12), M.steel, 0, 0.004, -0.118);
+    for (const rz of [Math.PI / 4, -Math.PI / 4]) mk(g, Bx(0.036, 0.003, 0.0065), M.bore, 0, 0.004, -0.115, 0, 0, rz);
+    etch(g, M, 0.0201, 0.016, -0.34, -0.215); etch(g, M, 0.0201, -0.03, -0.33, -0.25);
+    mk(g, Bx(0.041, 0.004, 0.018), M.bore, 0, -0.052, -0.33);
+    qd(g, M, -0.0165, -0.01, -0.125);
+    knurl(g, M, 0.0158, 0, 0.53, 7, 0.012, 18);
+    mk(g, L([[0.0156, 0], [0.0156, 0.001], [0.012, 0.002], [0.0065, 0.002]], 18), M.edge, 0, 0, 0.645);
+    mk(mag, RB(0.028, 0.008, 0.066, 0.002), M.poly, 0, -0.243, 0.117, 0.04);
     return { sightH: 0.074, eyeU: -0.02, eyeDist: 0.2, muzzleU: 0.646, grip: [-0.05, -0.078], tilt: 0.34, trigV: -0.05, fore: [0.3, -0.026], foreR: 0.025, magAt: [0.07, -0.085], hip: [0.072, -0.128, -0.29] };
   },
 
@@ -440,6 +510,20 @@ const BUILD = {
     for (let i = 0; i < 4; i++) { const u = -0.02 + i * 0.022; mk(g, C(0.0105, 0.044, 12), M.hull, -0.031, -0.012, u, Math.PI / 2); mk(g, C(0.011, 0.011, 12), M.brass, -0.031, -0.023, u, Math.PI / 2); }
     mk(g, Bx(0.022, 0.004, 0.07), M.bore, 0, -0.0305, 0.06);
     for (const s of [-0.0175, 0.0175]) { pin(g, M, s, -0.01, -0.04); pin(g, M, s, -0.01, 0.03); }
+    // 细节：机匣倒角高光、刻线、抛壳口和枪机面、横栓保险、扳机组螺丝、刻印、泵动护木钢箍、弹仓帽滚花、枪颈防滑纹、枪托挂点
+    hiEdge(g, M, 0.0152, 0.0315, -0.066, 0.098);
+    etch(g, M, 0.0171, 0.02, -0.08, 0.115); etch(g, M, 0.0171, -0.022, -0.085, 0.115);
+    etchV(g, M, 0.0171, -0.028, 0.03, 0.108);
+    mk(g, Bx(0.002, 0.017, 0.05), M.bore, 0.0171, 0.006, 0.045); mk(g, Bx(0.0015, 0.015, 0.02), M.edge, 0.0166, 0.006, 0.03);
+    mk(g, C(0.0035, 0.04, 10), M.steel, 0.02, -0.026, 0.0, 0, Math.PI / 2); mk(g, C(0.0037, 0.003, 10), M.hull, 0.0205, -0.026, 0.0, 0, Math.PI / 2);
+    screw(g, M, 0.017, -0.016, -0.065); screw(g, M, 0.017, -0.016, 0.098);
+    serial(g, 'BREAKER 12GA GH-0731', 0.0172, -0.014, 0.05, 0.06, 0.0065);
+    for (const u of [0.2, 0.346]) mk(pump, C(0.0228, 0.004, 20), M.steel, 0, -0.008, u).scale.set(1, 0.92, 1);
+    knurl(g, M, 0.0128, -0.016, 0.493, 3, 0.005, 12);
+    screw(g, M, 0.006, -0.002, 0.464, 0.0016);
+    stipple(g, M, [[-0.095, 0.012], [-0.095, -0.026], [-0.15, -0.045], [-0.16, 0.006]], 0.0183);
+    mk(g, new THREE.TorusGeometry(0.0055, 0.0012, 6, 16), M.steel, 0, -0.106, -0.33, 0, Math.PI / 2);
+    for (let i = 0; i < 8; i++) mk(g, Bx(0.002, 0.0012, 0.006), M.bore, 0, 0.0275, 0.13 + i * 0.024);
     return { sightH: 0.027, eyeU: -0.07, eyeDist: 0.27, muzzleU: 0.562, grip: [-0.12, -0.058], tilt: 0.55, trigV: -0.04, fore: [0.27, -0.03], foreR: 0.024, magAt: [0.06, -0.04], hip: [0.072, -0.118, -0.29] };
   },
 
@@ -453,7 +537,7 @@ const BUILD = {
     mk(mag, P(magPts(0.11, 0.046, -0.07, 0.13, 0.016), 0.028, 0.003), M.steel);
     mk(mag, Bx(0.032, 0.01, 0.072), M.poly, 0, -0.2, 0.094);
     mk(g, C(0.028, 0.36, 8), M.alum, 0, 0.003, 0.14, 0, 0, Math.PI / 8);
-    for (let i = 0; i < 6; i++) mk(g, Bx(0.052, 0.007, 0.026), M.bore, 0, 0.0, 0.17 + i * 0.05);
+    mlokRail(g, M, 0.028, 0.003, 0.17, 6, 0.05, 0.026);
     rail(g, M, -0.115, 0.14, 0.034); rail(g, M, 0.145, 0.49, 0.029);
     mk(g, C(0.0095, 0.12), M.steel, 0, 0, 0.5);
     mk(g, C(0.015, 0.065), M.steel, 0, 0, 0.62);
@@ -473,6 +557,23 @@ const BUILD = {
     mk(g, C(0.011, 0.016, 20), M.alum, 0.022, 0.074, 0.035, 0, Math.PI / 2);
     mk(g, C(0.0225, 0.001, 28), M.glass, 0, 0.074, 0.209);
     const lens = part(g, 'lens', parts); const lr = mk(lens, new THREE.CircleGeometry(0.0172, 32), M.glass, 0, 0.074, -0.114); lr.userData.keep = true; // 平面圆片，贴图坐标正好对应画中画画面
+    // 细节：上机匣倒角高光、分缝、前推辅助、刻印、颗粒握把、枪托贴腮调节钮和刻线、瞄准镜滚花/转轮刻度/倍率标线
+    hiEdge(g, M, 0.0148, 0.0342, -0.11, 0.135);
+    etch(g, M, 0.0167, -0.0082, -0.105, 0.12, 0.0011); etch(g, M, 0.0167, 0.025, -0.112, 0.135);
+    etch(g, M, 0.0157, -0.066, 0.045, 0.11);
+    mk(g, RB(0.008, 0.009, 0.022, 0.003), M.alum, 0.019, 0.016, -0.062); mk(g, C(0.0042, 0.004, 12), M.edge, 0.019, 0.016, -0.077);
+    serial(g, 'MARROW 7.62 GH-3355', 0.0157, -0.05, 0.078, 0.046, 0.0056, true);
+    screw(g, M, 0.0165, 0.02, 0.12);
+    stipple(g, M, [[-0.038, -0.056], [-0.05, -0.122], [-0.086, -0.118], [-0.076, -0.066]], 0.016, M.stipOdg);
+    for (const u of [-0.24, -0.33]) mk(g, C(0.0045, 0.006, 12), M.edge, 0.0285, 0.047, u, 0, Math.PI / 2);
+    etch(g, M, 0.0226, 0.036, -0.395, -0.2); etch(g, M, 0.0226, -0.06, -0.39, -0.23);
+    mk(g, C(0.005, 0.003, 12), M.bore, 0.0242, -0.08, -0.38, 0, Math.PI / 2);
+    knurl(g, M, 0.0218, 0.074, -0.108, 7, 0.006, 24);
+    for (const y of [0.1, 0.104, 0.108]) mk(g, C(0.0113, 0.0012, 20), M.bore, 0, y, 0.035, Math.PI / 2);
+    for (const x of [0.0126, 0.0166, 0.0206]) mk(g, C(0.0113, 0.0012, 20), M.bore, x, 0.074, 0.035, 0, Math.PI / 2);
+    for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; mk(g, Bx(0.0008, 0.004, 0.0012), M.edge, Math.cos(a) * 0.0114, 0.106, 0.035 + Math.sin(a) * 0.0114, 0, -a); }
+    mk(g, Bx(0.0012, 0.0016, 0.004), M.edge, 0, 0.0962, -0.085);
+    serial(g, 'GH 3-12x44', 0.0158, 0.074, 0.03, 0.034, 0.0045, true);
     return { sightH: 0.074, eyeU: -0.118, eyeDist: 0.1, muzzleU: 0.69, grip: [-0.062, -0.084], tilt: 0.34, trigV: -0.055, fore: [0.33, -0.027], foreR: 0.028, magAt: [0.08, -0.09], hip: [0.072, -0.132, -0.29] };
   },
 };
