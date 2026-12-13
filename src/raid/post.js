@@ -30,7 +30,7 @@ void main() {
 }`;
 
 const FINAL_FS = `
-uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig; uniform vec3 uSh, uHi; varying vec2 vUv;
+uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 void main() {
   vec4 c = texture2D(tSrc, vUv);
   if (uBloom > 0.0) c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
@@ -39,7 +39,7 @@ void main() {
   c.rgb = mix(vec3(l), c.rgb, 1.08);
   vec2 d = vUv - 0.5; d.x *= 1.25;
   c.rgb *= 1.0 - uVig * smoothstep(0.3, 0.85, length(d));
-  c.rgb = max(vec3(0.0), (c.rgb - 0.01) * 1.14);
+  c.rgb = max(vec3(0.0), (c.rgb - uBlack) * (1.0 + uBlack * 14.0)) + uLift; // 黑位：酒店图压黑提对比，矩阵图抬暗部
   gl_FragColor = c;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -89,7 +89,7 @@ export class Post {
     this.finalMat = mkMat(FINAL_FS, {
       tSrc: { value: null }, tBloom: { value: null },
       uBloom: { value: LOOK.bloom }, uWarm: { value: LOOK.warm }, uVig: { value: LOOK.vignette },
-      uSh: { value: new THREE.Vector3(0.92, 0.98, 1.06) },
+      uSh: { value: new THREE.Vector3(0.92, 0.98, 1.06) }, uBlack: { value: 0.01 }, uLift: { value: new THREE.Vector3() },
       uHi: { value: new THREE.Vector3(1.08, 1.0, 0.86) },
     });
     this.quad = new FullScreenQuad(this.finalMat);
@@ -99,11 +99,11 @@ export class Post {
     const u = this.finalMat.uniforms;
     if (theme === 'matrix') {
       u.uSh.value.set(0.90, 0.99, 1.00);
-      u.uHi.value.set(0.94, 1.02, 1.03);
+      u.uHi.value.set(0.94, 1.02, 1.03); u.uBlack.value = 0; u.uLift.value.set(0.006, 0.0095, 0.0105);
       this.brightMat.uniforms.uThresh.value = 1.18;
     } else {
       u.uSh.value.set(0.92, 0.98, 1.06);
-      u.uHi.value.set(1.08, 1.0, 0.86);
+      u.uHi.value.set(1.08, 1.0, 0.86); u.uBlack.value = 0.01; u.uLift.value.set(0, 0, 0);
       this.brightMat.uniforms.uThresh.value = LOOK.threshold;
     }
   }

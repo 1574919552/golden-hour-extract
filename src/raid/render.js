@@ -5,6 +5,7 @@ import { heightField, normalTex, roughTex } from './proctex.js';
 import { floorMats, wallMat, ceilMat, propMats, PROPS, decorate, bakeWorld } from './decor.js';
 import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat, beamLook } from './look.js';
 
+const BEAM_TILT = -0.62;
 // ---------- 环境反射：按主题生成并缓存 PMREM 环境贴图 ----------
 const ENV = {};
 export function getEnv(renderer, theme = 'solstice') {
@@ -56,11 +57,12 @@ export function buildScene(map, renderer) {
   const theme = map.theme || 'solstice', isM = theme === 'matrix';
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(isM ? 0x0d1517 : 0x281a12);
-  scene.fog = new THREE.Fog(isM ? 0x182528 : 0x3a2518, isM ? 10 : 18, isM ? 54 : 74);
+  // 矩阵图：指数雾（青灰色大气），远处发灰、暗部不死黑，模拟效果图的通透空气感
+  scene.fog = isM ? new THREE.FogExp2(0x3c5256, 0.03) : new THREE.Fog(0x3a2518, 18, 74);
 
   const S = N * CELL;
   scene.environment = getEnv(renderer, theme); scene.environmentIntensity = isM ? 1.1 : 0.9;
-  const hemi = new THREE.HemisphereLight(isM ? 0xa4bcc0 : 0xffe0b2, isM ? 0x1e2a2d : 0x1a110c, isM ? 0.78 : 0.65); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(isM ? 0xa4bcc0 : 0xffe0b2, isM ? 0x34484c : 0x1a110c, isM ? 1.05 : 0.65); scene.add(hemi);
   const sun = new THREE.DirectionalLight(isM ? 0xb2ced2 : 0xffae58, isM ? 1.55 : 1.75);
   sun.position.set(S / 2 - 58, 12, S / 2 - 34);
   sun.target.position.set(S / 2, 0, S / 2);
@@ -70,7 +72,7 @@ export function buildScene(map, renderer) {
   sun.shadow.normalBias = 0.04;
   Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 2, far: 145 });
   scene.add(sun, sun.target);
-  scene.add(new THREE.AmbientLight(isM ? 0x203033 : 0x4a3224, isM ? 0.42 : 0.16));
+  scene.add(new THREE.AmbientLight(isM ? 0x2c4044 : 0x4a3224, isM ? 0.65 : 0.16));
   const T = worldTex();
   const anchors = []; // 灯位：只有离玩家最近的几盏真正点亮（见 lightPool）
   const refl = new FloorReflection();
@@ -152,6 +154,13 @@ export function buildScene(map, renderer) {
         b.rotateX(-0.62);
         b.updateMatrix();
         beams.push(b.matrix);
+        // 再加一片与墙垂直的斜光片：沿走廊看时也能看到光柱（单片平行于墙时侧看会消失）
+        if (isM) {
+          const c = new THREE.Object3D();
+          c.position.set((x + 0.5 + dx * 1.2) * CELL, 1.6, (y + 0.5 + dy * 1.2) * CELL);
+          c.rotation.set(0, ry + Math.PI / 2, 0); c.rotateZ(BEAM_TILT);
+          c.updateMatrix(); beams.push(c.matrix);
+        }
       }
     }
   }
@@ -199,7 +208,7 @@ export function buildScene(map, renderer) {
     });
     const bm = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1.75, 3.8),
-      beamLook(new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.085 : 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })),
+      beamLook(new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.16 : 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })),
       beams.length,
     );
     beams.forEach((m, i) => bm.setMatrixAt(i, m));
