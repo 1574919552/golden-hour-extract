@@ -46,12 +46,12 @@ export class Viewmodel {
   }
 
   // 换枪（key 为 null 表示空手）
-  set(key) {
+  set(key, mods = null) {
     if (this.gun) { this.root.remove(this.gun.group); disposeGun(this.gun.group); this.gun = null; }
     if (this.flash) { this.root.remove(this.flash, this.light); this.flash.geometry.dispose(); this.flash.material.dispose(); this.flash = null; }
     this.key = key; this.W = key ? WEAPONS[key] : null;
     if (!key) return;
-    const g = buildGun(key); this.gun = g; this.meta = g.meta; this.root.add(g.group);
+    const g = buildGun(key, mods); this.gun = g; this.meta = g.meta; this.root.add(g.group);
     this.rest = {}; for (const [k, p] of Object.entries(g.parts)) this.rest[k] = p.position.clone();
     const mz = -g.meta.muzzleU - 0.03;
     this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd38a })); this.flash.position.set(0, 0, mz); this.flash.visible = false;

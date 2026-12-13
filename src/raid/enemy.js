@@ -3,7 +3,7 @@ import { ENEMY_TYPES, WEAPONS, ITEMS, FLINCH, ENEMY_AIM } from '../data.js';
 import { CELL, findPath, hasLOS, roomAt } from './map.js';
 import { moveCircle } from './physics.js';
 import { Soldier } from './soldier.js';
-import { makeItem, makeGrid, autoAdd, rollTable } from '../inventory.js';
+import { makeItem, makeGrid, autoAdd, rollTable, armorHit } from '../inventory.js';
 
 const R = 0.36;
 let EID = 0;
@@ -15,6 +15,7 @@ export class Enemy {
     this.hp = this.T.hp; this.maxHp = this.T.hp;
     this.W = WEAPONS[this.T.weapon]; this.mag = this.W.mag;
     this.armor = this.T.armor ? makeItem(this.T.armor) : null;
+    this.helmet = this.T.helmet && Math.random() < (this.T.helmetChance ?? 1) ? makeItem(this.T.helmet) : null;
     this.state = 'patrol'; this.path = null; this.wait = Math.random() * 3;
     this.aware = 0; this.react = 0; this.fireT = 0; this.burst = 0; this.reloadT = 0;
     this.lastSeen = null; this.searchT = 0; this.strafe = 0; this.strafeT = 0; this.walk = 0; this.dead = false; this.hitFlash = 0; this.stagger = 0;
@@ -35,10 +36,9 @@ export class Enemy {
     this.aware = Math.max(this.aware, throughWall ? 0.25 : (loud ? 0.5 : 0.3));
   }
 
-  damage(dmg, head, fromX, fromZ) {
+  damage(dmg, head, fromX, fromZ, pen = 1) {
     if (this.dead) return { killed: false, dmg: 0 };
-    let d = dmg * (head ? 2.2 : 1);
-    if (this.armor && !head && this.armor.dur > 0) { const a = ITEMS[this.armor.key].armor; const cut = d * a.cut; d -= cut; this.armor.dur = Math.max(0, this.armor.dur - cut * 0.35); }
+    let d = armorHit(head ? this.helmet : this.armor, dmg * (head ? 2.2 : 1), pen);
     this.hp -= d; this.hitFlash = 0.12;
     // 子弹方向（从射手指向自己），换到敌人局部坐标交给受击动画
     const hx = this.x - fromX, hz = this.z - fromZ, hl = Math.hypot(hx, hz) || 1, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
@@ -56,6 +56,7 @@ export class Enemy {
     const g = makeGrid(6, 5);
     const w = makeItem(this.T.weapon); w.mag = this.mag; autoAdd(g, w);
     if (this.armor) autoAdd(g, this.armor);
+    if (this.helmet) autoAdd(g, this.helmet);
     for (const it of rollTable(this.T.loot, 1 + Math.floor(Math.random() * 3))) autoAdd(g, it);
     this.raid.addBody(this, g);
   }

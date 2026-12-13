@@ -1,12 +1,13 @@
 // 格子背包界面：拖拽、旋转（拖动时按 R）、右键菜单、悬停说明
 import { ITEMS, RARITY, WEAPONS } from '../data.js';
-import { def, iw, ih, fits, place, removeItem, findEntry, itemValue } from '../inventory.js';
+import { def, iw, ih, fits, place, removeItem, findEntry, itemValue, wstats, modSummary } from '../inventory.js';
 import { bagGrid } from '../profile.js';
 import { iconHtml } from './icons.js';
 
 const targets = new Map(); // el -> target
-let refresh = () => {}, menuProvider = () => [], toast = () => {};
-export function setGridHooks(h) { if (h.refresh) refresh = h.refresh; if (h.menu) menuProvider = h.menu; if (h.toast) toast = h.toast; }
+let refresh = () => {}, menuProvider = () => [], toast = () => {}, install = null;
+export function setGridHooks(h) { if (h.refresh) refresh = h.refresh; if (h.menu) menuProvider = h.menu; if (h.toast) toast = h.toast; if (h.install) install = h.install; }
+const KIND_NAME = { muzzle: '枪口', grip: '握把', mag: '弹匣', stock: '枪托' };
 export function clearTargets() { targets.clear(); }
 
 const fmt = n => '¥' + Math.round(n).toLocaleString('en-US');
@@ -21,9 +22,9 @@ export function itemEl(item, cell) {
   if (item.hidden) { el.innerHTML = `<span class="q">?</span>`; return el; }
   let sub = '';
   if (d.stack) sub = item.qty;
-  else if (d.type === 'weapon') sub = `${item.mag}/${WEAPONS[d.weapon].mag}`;
-  else if (d.type === 'armor') sub = `${Math.ceil(item.dur)}/${d.armor.dur}`;
-  else if (d.type === 'backpack' && item.grid && item.grid.items.length) sub = item.grid.items.length + '件';
+  else if (d.type === 'weapon') sub = `${item.mag}/${wstats(item).mag}`;
+  else if (d.type === 'armor') sub = `${d.armor.cls}级 ${Math.ceil(item.dur)}/${Math.round(item.max || d.armor.dur)}`;
+  else if ((d.type === 'backpack' || d.type === 'rig') && item.grid && item.grid.items.length) sub = item.grid.items.length + '件';
   const rotStyle = item.rot && d.w !== d.h ? ` style="left:50%;top:50%;right:auto;bottom:auto;width:calc(${d.w} * var(--cell) - .5rem);height:calc(${d.h} * var(--cell) - .5rem);transform:translate(-50%,-50%) rotate(90deg)"` : '';
   el.innerHTML = `<div class="ic"${rotStyle}>${iconHtml(item.key)}</div><b class="${item.rot ? 'rot' : ''}">${d.short}</b>${sub !== '' ? `<em>${sub}</em>` : ''}`;
   el.dataset.id = item.id;
@@ -127,8 +128,8 @@ function highlight(e) {
 
 function canEnterGrid(item, t) {
   const d = def(item);
-  if (d.type === 'backpack' && item.grid && item.grid.items.length) return false; // 装了东西的背包不能塞进格子
-  if (d.type === 'backpack' && item.grid === t.grid) return false;
+  if ((d.type === 'backpack' || d.type === 'rig') && item.grid && item.grid.items.length) return false; // 装了东西的背包/胸挂不能塞进格子
+  if (item.grid === t.grid) return false;
   return true;
 }
 
@@ -153,6 +154,13 @@ function detach(item, src) {
 function tryMove(item, src, t, e, D) {
   if (t.readonly) return false;
   if (t.kind === 'eater') { if (t.fn(item)) { detach(item, src); return true; } return false; }
+  // 配件拖到枪上：安装
+  if (def(item).type === 'mod' && install) {
+    let gun = null;
+    if (t.kind === 'slot') gun = t.get();
+    else { const [x, y] = cellAt(t, e, D); const en = t.grid.items.find(en => x >= en.x && y >= en.y && x < en.x + iw(en.item) && y < en.y + ih(en.item)); if (en) gun = en.item; }
+    if (gun && def(gun).type === 'weapon') return install(item, gun, () => detach(item, src));
+  }
   if (t.kind === 'slot') {
     if (!t.accept(item)) { toast('这个槽位放不下它'); return false; }
     const cur = t.get();
@@ -161,7 +169,7 @@ function tryMove(item, src, t, e, D) {
     const undo = detach(item, src);
     if (cur) {
       // 交换：旧装备回到来源位置
-      if (def(cur).type === 'backpack' && cur.grid && cur.grid.items.length) { undo(); toast('先清空当前背包'); return false; }
+      if (cur.grid && cur.grid.items.length) { undo(); toast('先清空当前背包/胸挂'); return false; }
       if (src.kind === 'grid') {
         const en = { x: 0, y: 0 }; const s = findFree(src.grid, cur);
         if (!s) { undo(); toast('没有空间交换装备'); return false; }
@@ -171,7 +179,8 @@ function tryMove(item, src, t, e, D) {
     item.rot = false; t.set(item); return true;
   }
   // 进格子
-  if (!canEnterGrid(item, t)) { toast('先清空背包里的东西'); return false; }
+  if (!canEnterGrid(item, t)) { toast('先清空里面的东西'); return false; }
+  if (t.grid.only && !t.grid.only.includes(def(item).type)) { toast('胸挂只能放弹药和药品'); return false; }
   const [x, y] = cellAt(t, e, D);
   const d = def(item);
   // 同类弹药堆叠
@@ -213,9 +222,19 @@ function showTip(item, el) {
   if (drag) return; hideTip();
   const d = def(item), r = RARITY[d.rarity];
   let lines = '';
-  if (d.type === 'weapon') { const w = WEAPONS[d.weapon]; lines = `<div class="tl">伤害 <b>${w.dmg}${w.pellets > 1 ? '×' + w.pellets : ''}</b></div><div class="tl">射速 <b>${w.rpm}</b> RPM · ${w.auto ? '全自动' : '半自动'}</div><div class="tl">弹匣 <b>${item.mag}/${w.mag}</b> · 口径 ${ITEMS[Object.keys(ITEMS).find(k => ITEMS[k].caliber === w.caliber)].short}</div>`; }
-  if (d.type === 'armor') lines = `<div class="tl">防护等级 <b>${d.armor.cls}</b> · 减伤 <b>${Math.round(d.armor.cut * 100)}%</b></div><div class="tl">耐久 <b>${Math.ceil(item.dur)}/${d.armor.dur}</b></div>`;
+  if (d.type === 'weapon') {
+    const w = wstats(item), B = WEAPONS[d.weapon], am = ITEMS[item.ammo];
+    const rc = Math.round((w.recoil / B.recoil - 1) * 100), ad = Math.round((w.adsTime / B.adsTime - 1) * 100);
+    lines = `<div class="tl">伤害 <b>${Math.round(w.dmg)}${w.pellets > 1 ? '×' + w.pellets : ''}</b> · 穿透 <b>${w.pen}</b> 级</div><div class="tl">射速 <b>${w.rpm}</b> RPM · ${w.auto ? '全自动' : '半自动'}</div><div class="tl">弹匣 <b>${item.mag}/${w.mag}</b> · ${am ? am.name : ''}</div>`;
+    if (rc || ad) lines += `<div class="tl">后坐 <b>${rc > 0 ? '+' : ''}${rc}%</b> · 开镜 <b>${ad > 0 ? '+' : ''}${ad}%</b></div>`;
+    const ms = Object.values(item.mods || {}).filter(Boolean);
+    if (ms.length) lines += `<div class="tl">配件 ${ms.map(m => `<b>${ITEMS[m.key].short}</b>`).join(' ')}</div>`;
+  }
+  if (d.type === 'armor') lines = `<div class="tl">防护等级 <b>${d.armor.cls}</b> · ${d.slot === 'helmet' ? '只防头部' : '只防身体'}</div><div class="tl">耐久 <b>${Math.ceil(item.dur)}/${Math.round(item.max || d.armor.dur)}</b>${item.max && item.max < d.armor.dur ? ` <i>（出厂 ${d.armor.dur}）</i>` : ''}</div>`;
   if (d.type === 'backpack') lines = `<div class="tl">容量 <b>${d.grid[0]}×${d.grid[1]}</b></div>`;
+  if (d.type === 'rig') lines = `<div class="tl">容量 <b>${d.grid[0]}×${d.grid[1]}</b> · 只放弹药和药品</div>`;
+  if (d.type === 'mod') lines = `<div class="tl">${KIND_NAME[d.mod.kind]} · <b>${modSummary(d.mod)}</b></div><div class="tl">适用 ${d.mod.fits.map(k => ITEMS[k].short).join(' / ')}</div><div class="tl">在仓库里拖到枪上安装</div>`;
+  if (d.type === 'ammo') lines = `<div class="tl">穿透等级 <b>${d.pen}</b>${d.slug ? ' · 独头弹' : ''}${d.dmgK ? ` · 伤害 ${Math.round(d.dmgK * 100)}%` : ''}</div>`;
   if (d.type === 'med') lines = `<div class="tl">恢复 <b>${d.heal}</b> 生命 · 用时 ${d.time}s</div>`;
   if (d.stack) lines += `<div class="tl">数量 <b>${item.qty}/${d.stack}</b></div>`;
   tip = document.createElement('div'); tip.className = 'tip';

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { heightField, normalTex, roughTex, drawTex } from './proctex.js';
+import { ITEMS } from '../data.js';
 
 const V2 = THREE.Vector2;
 
@@ -446,10 +447,10 @@ const BUILD = {
     mlokRail(g, M, 0.025, 0.002, 0.15, 6, 0.046, 0.024);
     rail(g, M, -0.1, 0.125, 0.03); rail(g, M, 0.13, 0.42, 0.024);
     mk(g, C(0.0085, 0.08), M.steel, 0, 0, 0.42);
-    // 消音器 + 前折叠准星 + 加宽 T 型拉机柄
-    mk(g, C(0.0155, 0.145, 18), M.alum, 0, 0, 0.50);
-    mk(g, C(0.016, 0.016, 18), M.steel, 0, 0, 0.50);
-    mk(g, C(0.0065, 0.002), M.bore, 0, 0, 0.646);
+    // 鸟笼消焰器（消音器改成配件了）+ 前折叠准星 + 加宽 T 型拉机柄
+    mk(g, C(0.0105, 0.05, 12), M.steel, 0, 0, 0.50);
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; mk(g, Bx(0.0025, 0.0025, 0.026), M.bore, Math.cos(a) * 0.0098, Math.sin(a) * 0.0098, 0.535); }
+    mk(g, C(0.0062, 0.002), M.bore, 0, 0, 0.551);
     buis(g, M, 0.405, 0.03);
     mk(g, RB(0.048, 0.007, 0.016, 0.002), M.steel, 0, 0.027, -0.098);
     mk(g, C(0.006, 0.026), M.steel, 0.019, 0.012, -0.08);
@@ -486,10 +487,8 @@ const BUILD = {
     etch(g, M, 0.0201, 0.016, -0.34, -0.215); etch(g, M, 0.0201, -0.03, -0.33, -0.25);
     mk(g, Bx(0.041, 0.004, 0.018), M.bore, 0, -0.052, -0.33);
     qd(g, M, -0.0165, -0.01, -0.125);
-    knurl(g, M, 0.0158, 0, 0.53, 7, 0.012, 18);
-    mk(g, L([[0.0156, 0], [0.0156, 0.001], [0.012, 0.002], [0.0065, 0.002]], 18), M.edge, 0, 0, 0.645);
     mk(mag, RB(0.028, 0.008, 0.066, 0.002), M.poly, 0, -0.243, 0.117, 0.04);
-    return { sightH: 0.074, eyeU: -0.02, eyeDist: 0.2, muzzleU: 0.646, grip: [-0.05, -0.078], tilt: 0.34, trigV: -0.05, fore: [0.3, -0.026], foreR: 0.025, magAt: [0.07, -0.085], hip: [0.072, -0.128, -0.29] };
+    return { sightH: 0.074, eyeU: -0.02, eyeDist: 0.2, muzzleU: 0.552, mountU: 0.502, grip: [-0.05, -0.078], tilt: 0.34, trigV: -0.05, fore: [0.3, -0.026], foreR: 0.025, magAt: [0.07, -0.085], hip: [0.072, -0.128, -0.29] };
   },
 
   // 泵动霰弹枪：钢制机匣、木质枪托和护木、侧挂弹壳
@@ -600,6 +599,49 @@ export function gunGeometry(key) {
   return (GEO[key] = { geo, meta });
 }
 
+// ---------- 配件外观：消音器/制退器、握把、扩容弹匣、枪托 ----------
+const STOCK_AT = { vesper: [-0.335, -0.017, 0.034], halcyon: [-0.355, -0.017, 0.04], marrow: [-0.405, -0.032, 0.045], breaker: [-0.375, -0.048, 0.036] }; // [托底 u, 中心 v, 宽度]
+function addMods(g, M, meta, parts, mods, key) {
+  if (!mods) return;
+  const it = k => (mods[k] && ITEMS[mods[k].key] ? ITEMS[mods[k].key].mod : null);
+  const mz = it('muzzle');
+  if (mz) {
+    const u = (meta.mountU ?? meta.muzzleU) - 0.004, r = mz.r, n = mz.len; // 有消焰器的枪，枪口装置套在消焰器外面
+    if (mz.noise < 1) {
+      mk(g, C(r, n, 20), M.alum, 0, 0, u);
+      mk(g, C(r * 1.05, 0.014, 20), M.steel, 0, 0, u); mk(g, C(r * 1.03, 0.008, 20), M.steel, 0, 0, u + n - 0.008);
+      knurl(g, M, r * 1.012, 0, u + 0.03, Math.floor((n - 0.05) / 0.012), 0.012, 20);
+      mk(g, C(r * 0.42, 0.002), M.bore, 0, 0, u + n);
+    } else {
+      mk(g, C(r, n, 12), M.steel, 0, 0, u);
+      for (let i = 0; i < 3; i++) for (const x of [-1, 1]) mk(g, Bx(0.003, r * 1.1, 0.007), M.bore, x * r * 0.92, 0, u + 0.012 + i * 0.012);
+      mk(g, C(r * 0.55, 0.002), M.bore, 0, 0, u + n);
+    }
+    meta.muzzleU = u + n;
+  }
+  const gp = it('grip');
+  if (gp && meta.fore && !parts.pump) {
+    const fu = meta.fore[0] + 0.065, top = meta.fore[1] + 0.008; // 握把顶贴着护木底面
+    if (gp.ads < 1) mk(g, P([[fu - 0.05, top], [fu + 0.03, top], [fu + 0.03, top - 0.014], [fu - 0.035, top - 0.032]], 0.02, 0.003), M.poly); // 斜角握把
+    else {
+      mk(g, P([[fu - 0.013, top], [fu + 0.014, top], [fu + 0.011, top - 0.085], [fu - 0.013, top - 0.082]], 0.022, 0.004), M.poly); // 垂直握把
+      for (let i = 0; i < 4; i++) mk(g, Bx(0.0226, 0.0012, 0.027), M.bore, 0, top - 0.022 - i * 0.015, fu);
+      mk(g, C(0.0118, 0.006, 14), M.poly, 0, top - 0.085, fu, Math.PI / 2);
+    }
+  }
+  const mg = it('mag');
+  if (mg && parts.mag) {
+    const s = mg.magK >= 2 ? 1.5 : 1.3, top = meta.magAt ? meta.magAt[1] + 0.01 : -0.118;
+    parts.mag.scale.y = s; parts.mag.position.y = top * (1 - s);
+  }
+  const st = it('stock'), sa = STOCK_AT[key];
+  if (st && sa) {
+    const [u, v, w] = sa;
+    if (st.recoil < 1) { mk(g, RB(w * 1.06, 0.12, 0.016, 0.004), M.rubber, 0, v, u - 0.006); mk(g, RB(w * 0.85, 0.012, 0.1, 0.003), M.poly, 0, v + 0.058, u + 0.07); for (const x of [-1, 1]) mk(g, C(0.0035, 0.004, 10), M.edge, x * w * 0.43 + 0.002, v + 0.05, u + 0.07, 0, Math.PI / 2); }
+    else mk(g, RB(w * 0.9, 0.1, 0.008, 0.003), M.alum, 0, v, u - 0.002);
+  }
+}
+
 export function buildGunModel(key) {
   const M = gunMats(), g = new THREE.Group();
   BUILD[key](g, M, {});
@@ -607,10 +649,11 @@ export function buildGunModel(key) {
   return g;
 }
 
-export function buildGun(key) {
+export function buildGun(key, mods = null) {
   const M = gunMats();
   const g = new THREE.Group(), parts = {};
   const meta = BUILD[key](g, M, parts);
+  addMods(g, M, meta, parts, mods, key);
   rightHand(g, M, meta.grip, meta.tilt, meta.trigV);
   if (meta.fore) leftHand(part(g, 'lh', parts), M, meta.fore, meta.foreR);
   else pistolLeftHand(part(g, 'lh', parts), M, meta.grip, meta.tilt);

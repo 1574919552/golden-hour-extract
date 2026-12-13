@@ -28,7 +28,7 @@ export class Hud {
       <div id="h-extract"><span class="ek">正在撤离</span><b id="h-ext-name"></b><div class="ec" id="h-ext-c">8.0</div><u><i id="h-ext-bar"></i></u></div>
       <div id="h-banner"></div>
       <div id="h-vitals"><div class="hrow"><span id="h-hp">100</span><span class="hk">生命</span><span id="h-armor"></span></div><div id="h-hbar"><i id="h-hghost"></i><i id="h-hfill"></i></div><div id="h-sbar"><i id="h-sfill"></i></div><div id="h-stance"></div></div>
-      <div id="h-weapon"><div class="wn" id="h-wname"></div><div class="wa"><svg id="h-wsil" viewBox="0 0 120 40"><path></path></svg><span id="h-mag">0</span><span id="h-res">0</span></div><div id="h-wrule"><i id="h-wrel"></i></div><div class="wk"><kbd>1</kbd> 主武器 <kbd>2</kbd> 手枪 <kbd>4</kbd> 治疗 <kbd>Tab</kbd> 背包</div></div>
+      <div id="h-weapon"><div class="wn" id="h-wname"></div><div class="wa"><svg id="h-wsil" viewBox="0 0 120 40"><path></path></svg><span id="h-mag">0</span><span id="h-res">0</span></div><div id="h-wrule"><i id="h-wrel"></i></div><div class="wk"><kbd>1</kbd><kbd>2</kbd> 主武器 <kbd>3</kbd> 手枪 <kbd>T</kbd> 弹种 <kbd>4</kbd> 治疗 <kbd>Tab</kbd> 背包</div></div>
       <div id="h-loot">背包价值 <b id="h-lootv">¥0</b></div>
       <div id="h-bigmap" class="hidden"><canvas></canvas><div class="bm-legend"><span><i class="ex"></i>开放撤离点</span><span><i class="exo"></i>已关闭</span><span><i class="ct"></i>未搜索容器</span><span><i class="me"></i>你</span></div></div>
     `;
@@ -92,12 +92,13 @@ export class Hud {
     E['h-hfill'].parentElement.parentElement.classList.toggle('crit', hp < 0.3);
     E['h-sfill'].style.transform = `scaleX(${P.stamina / 100})`;
     E['h-sfill'].style.opacity = P.exhausted ? 0.45 : 1;
-    const ar = raid.lo.armor; E['h-armor'].innerHTML = ar ? `⛨ ${Math.ceil(ar.dur)}` : '';
+    const ar = raid.lo.armor, hm = raid.lo.helmet, aK = ar ? Math.ceil(ar.dur) : '', hK = hm ? Math.ceil(hm.dur) : '';
+    if (aK + '|' + hK !== this.arKey) { this.arKey = aK + '|' + hK; E['h-armor'].innerHTML = (hm ? `<span class="${hm.dur <= 0 ? 'brk' : ''}">盔${ITEMS[hm.key].armor.cls} ${Math.ceil(hm.dur)}</span>` : '') + (ar ? `<span class="${ar.dur <= 0 ? 'brk' : ''}">甲${ITEMS[ar.key].armor.cls} ${Math.ceil(ar.dur)}</span>` : ''); }
     E['h-stance'].textContent = P.crouch ? '蹲' : P.sprinting ? '跑' : '';
     // 武器
     const w = raid.curWeapon();
     const sk = w ? w.item.key : ''; if (sk !== this.silKey) { this.silKey = sk; this.sil.setAttribute('d', SIL[w ? ITEMS[sk].weapon : ''] || ''); }
-    if (w) { E['h-wname'].textContent = raid.itemName(w.item); E['h-mag'].textContent = w.item.mag; E['h-res'].textContent = raid.reserve(); E['h-mag'].className = w.item.mag === 0 ? 'empty' : w.item.mag <= w.W.mag * 0.25 ? 'low' : ''; }
+    if (w) { E['h-wname'].textContent = raid.itemName(w.item) + ' · ' + (w.W.ammoName || ''); E['h-mag'].textContent = w.item.mag; E['h-res'].textContent = raid.reserve(); E['h-mag'].className = w.item.mag === 0 ? 'empty' : w.item.mag <= w.W.mag * 0.25 ? 'low' : ''; }
     else { E['h-wname'].textContent = '空手'; E['h-mag'].textContent = '—'; E['h-res'].textContent = ''; }
     E['h-wrel'].style.transform = `scaleX(${raid.reloadT > 0 ? 1 - raid.reloadT / raid.reloadDur : raid.healT > 0 ? 1 - raid.healT / raid.healDur : 0})`;
     // 准星扩散

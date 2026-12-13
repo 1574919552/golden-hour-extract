@@ -1,7 +1,7 @@
 // 入口：把局外、局内、存档串起来
 import * as THREE from 'three';
 import { initInput, lock, unlock, endFrame, mouse, keys, pressed, setKeyHandler } from './input.js';
-import { loadProfile, saveProfile, newLoadout, bagGrid } from './profile.js';
+import { loadProfile, saveProfile, newLoadout, bagGrid, carryGrids, GEAR_SLOTS } from './profile.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { Raid } from './raid/raid.js';
@@ -116,7 +116,7 @@ app.endRaid = res => {
   needClick = false; clickHint.classList.add('hidden');
   const p = app.profile, lo = p.loadout, st = p.stats;
   st.raids++; st.kills += res.kills;
-  const grids = [lo.pockets, bagGrid(lo.backpack), lo.secure].filter(Boolean);
+  const grids = [...carryGrids(lo), lo.secure];
   res.items = []; for (const g of grids) for (const e of g.items) if (e.item.key && !e.item.hidden) res.items.push(e.item.key);
   res.items.sort((a, b) => 0);
   if (res.result === 'extract') {
@@ -130,13 +130,13 @@ app.endRaid = res => {
     st.extracts++; st.best = Math.max(st.best, res.value); st.earned += res.value;
   } else {
     st.deaths++;
-    res.lost = [lo.primary, lo.sidearm, lo.armor, lo.backpack].filter(Boolean).reduce((a, i) => a + itemValue(i), 0) + gridValue(lo.pockets) + (bagGrid(lo.backpack) ? gridValue(bagGrid(lo.backpack)) : 0);
+    res.lost = GEAR_SLOTS.map(k => lo[k]).filter(Boolean).reduce((a, i) => a + itemValue(i), 0) + carryGrids(lo).reduce((a, g) => a + gridValue(g), 0);
     res.saved = gridValue(lo.secure);
     res.items = lo.secure.items.map(e => e.item.key);
     const secure = lo.secure; p.loadout = newLoadout(); p.loadout.secure = secure;
   }
   // 清除「未搜索」标记
-  for (const g of [p.loadout.pockets, bagGrid(p.loadout.backpack), p.loadout.secure].filter(Boolean)) for (const e of g.items) delete e.item.hidden;
+  for (const g of [...carryGrids(p.loadout), p.loadout.secure]) for (const e of g.items) delete e.item.hidden;
   saveProfile(p);
   unlock();
   setTimeout(() => {

@@ -396,6 +396,47 @@ const SVG_ICONS = {
   ),
 };
 
+// ---------- 头盔 / 重甲 / 胸挂 / 配件 ----------
+const helm = (id, c1, c2, st, extra) => svg('0 0 64 64', lg(id, '0', '0', '0', '1', [['0%', c1], ['100%', c2]]),
+  `<path d="M10 40 Q10 12 32 11 Q54 12 54 40 L54 46 L44 46 L42 40 L22 40 L20 46 L10 46 Z" fill="url(#${id})" stroke="${st}" stroke-width="1.5"/>
+   <path d="M14 30 Q32 22 50 30" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>${extra}`);
+Object.assign(SVG_ICONS, {
+  helm1: helm('h1', '#4a5366', '#262b36', '#6f7a92', `<rect x="16" y="40" width="32" height="12" rx="2" fill="rgba(160,200,255,0.25)" stroke="#8ea2c4" stroke-width="1"/>`),
+  helm2: helm('h2', '#5c6448', '#30361f', '#7e8a62', `<rect x="27" y="11" width="10" height="7" rx="1" fill="#1d2115" stroke="#5c6745"/><rect x="7" y="30" width="5" height="12" rx="1" fill="#1d2115"/><rect x="52" y="30" width="5" height="12" rx="1" fill="#1d2115"/>`),
+  helm3: helm('h3', '#3c3f48', '#18191e', '#707482', `<rect x="14" y="36" width="36" height="16" rx="3" fill="#24262d" stroke="#5c606e" stroke-width="1.2"/>${[19, 25, 31, 37, 43].map(x => `<rect x="${x}" y="40" width="3" height="8" fill="#0e0f12"/>`).join('')}`),
+  vest4: svg('0 0 64 64', lg('v4', '0', '0', '0', '1', [['0%', '#2f3a33'], ['100%', '#141a16']]) + lg('v4p', '0', '0', '1', '1', [['0%', '#5d6b60'], ['100%', '#222a24']]),
+    `<path d="M11 6 L23 6 L25 13 L39 13 L41 6 L53 6 L57 22 L59 34 L56 58 L8 58 L5 34 L7 22 Z" fill="url(#v4)" stroke="#71806f" stroke-width="1.5"/>
+     <path d="M5 14 L17 14 L17 30 L3 30 Z M47 14 L59 14 L61 30 L47 30 Z" fill="#1c231e" stroke="#56645a" stroke-width="1"/>
+     <rect x="15" y="17" width="34" height="36" rx="3" fill="url(#v4p)" stroke="#8a9a8a" stroke-width="1.3"/>
+     <rect x="18" y="45" width="28" height="10" rx="1" fill="#2a332c" stroke="#56645a" stroke-width="0.8"/>
+     <rect x="19" y="20" width="12" height="3" rx="0.5" fill="#e0a030"/><rect x="33" y="20" width="12" height="3" rx="0.5" fill="#e0a030"/>`),
+});
+const rig = (id, c1, c2, n, rows) => svg('0 0 64 64', lg(id, '0', '0', '0', '1', [['0%', c1], ['100%', c2]]),
+  `<path d="M18 6 L24 6 L26 18 L38 18 L40 6 L46 6 L48 20 L48 28 L16 28 L16 20 Z" fill="none" stroke="${c1}" stroke-width="3"/>
+   <rect x="8" y="26" width="48" height="${rows * 13 + 6}" rx="3" fill="url(#${id})" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
+   ${Array.from({ length: rows }, (_, r) => Array.from({ length: n }, (_, i) => { const w = 44 / n; return `<rect x="${10 + i * w}" y="${29 + r * 13}" width="${w - 2}" height="11" rx="1.5" fill="rgba(0,0,0,0.28)" stroke="rgba(255,255,255,0.14)" stroke-width="0.8"/><rect x="${11 + i * w}" y="${30 + r * 13}" width="${w - 4}" height="3" fill="rgba(255,255,255,0.12)"/>`; }).join('')).join('')}`);
+Object.assign(SVG_ICONS, { rig1: rig('r1', '#6d6350', '#3e3729', 3, 1), rig2: rig('r2', '#56604a', '#2e3426', 4, 2), rig3: rig('r3', '#4a4e57', '#24262c', 5, 2) });
+const steel = id => lg(id, '0', '0', '0', '1', [['0%', '#6a707a'], ['45%', '#2c3036'], ['100%', '#15171a']]);
+const can = (id, x0, x1, r) => svg('0 0 64 64', steel(id), `<g transform="rotate(-30 32 32)"><rect x="${x0}" y="${32 - r}" width="${x1 - x0}" height="${r * 2}" rx="3" fill="url(#${id})" stroke="#7a808c" stroke-width="1"/>${Array.from({ length: Math.floor((x1 - x0 - 12) / 3) }, (_, i) => `<line x1="${x0 + 6 + i * 3}" y1="${32 - r + 1}" x2="${x0 + 6 + i * 3}" y2="${32 + r - 1}" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>`).join('')}<rect x="${x0 - 3}" y="${32 - r * 0.45}" width="3" height="${r * 0.9}" fill="#3a3e45"/></g>`);
+Object.assign(SVG_ICONS, {
+  sup9: can('s9', 10, 54, 7), supR: can('sR', 6, 58, 9),
+  comp: svg('0 0 64 64', steel('cp'), `<g transform="rotate(-30 32 32)"><rect x="16" y="24" width="32" height="16" rx="2" fill="url(#cp)" stroke="#7a808c"/>${[22, 30, 38].map(x => `<rect x="${x}" y="27" width="4" height="10" rx="1" fill="#0b0c0e"/>`).join('')}<rect x="12" y="28" width="4" height="8" fill="#3a3e45"/></g>`),
+  vgrip: svg('0 0 64 64', lg('vg', '0', '0', '1', '0', [['0%', '#1a1c20'], ['50%', '#3c4048'], ['100%', '#16171a']]), `<rect x="14" y="10" width="36" height="8" rx="1.5" fill="#2b2e34" stroke="#5c616c"/><rect x="24" y="16" width="16" height="40" rx="4" fill="url(#vg)" stroke="#5c616c"/>${[24, 30, 36, 42, 48].map(y => `<line x1="25" y1="${y}" x2="39" y2="${y}" stroke="#0d0e10" stroke-width="1.5"/>`).join('')}`),
+  agrip: svg('0 0 64 64', lg('ag', '0', '0', '1', '1', [['0%', '#3c4048'], ['100%', '#16171a']]), `<path d="M8 22 L56 22 L56 28 L50 30 L18 44 L12 40 Z" fill="url(#ag)" stroke="#5c616c" stroke-width="1.2"/><rect x="8" y="18" width="48" height="6" rx="1" fill="#2b2e34"/>`),
+  stockT: svg('0 0 64 64', lg('st', '0', '0', '0', '1', [['0%', '#40444c'], ['100%', '#18191d']]), `<path d="M4 26 L40 22 L58 20 L60 46 L48 46 L42 36 L4 34 Z" fill="url(#st)" stroke="#646a76" stroke-width="1.2"/><rect x="56" y="18" width="5" height="30" rx="1.5" fill="#0e0f11"/><rect x="26" y="18" width="16" height="5" rx="1" fill="#2a2d33"/>`),
+  stockL: svg('0 0 64 64', lg('sl', '0', '0', '0', '1', [['0%', '#5b616b'], ['100%', '#25282d']]), `<path d="M4 28 L56 22 L58 44 L50 44 L50 32 L4 34 Z" fill="none" stroke="url(#sl)" stroke-width="4" stroke-linejoin="round"/><rect x="54" y="20" width="5" height="26" rx="1.5" fill="#121315"/>`),
+});
+const mag = (id, h, w, curve, drum) => svg('0 0 64 64', lg(id, '0', '0', '1', '0', [['0%', '#16171a'], ['50%', '#3a3d44'], ['100%', '#121315']]),
+  drum ? `<rect x="22" y="6" width="14" height="16" rx="1" fill="url(#${id})" stroke="#5c616c"/><circle cx="29" cy="38" r="20" fill="url(#${id})" stroke="#5c616c" stroke-width="1.3"/><circle cx="29" cy="38" r="7" fill="#24262b" stroke="#707582"/><text x="29" y="41" font-size="7" fill="#e0a030" text-anchor="middle" font-family="sans-serif" font-weight="700">60</text>`
+    : `<path d="M${32 - w / 2} 6 L${32 + w / 2} 6 L${32 + w / 2 + curve} ${6 + h} L${32 - w / 2 + curve} ${6 + h} Z" fill="url(#${id})" stroke="#5c616c" stroke-width="1.2"/>${Array.from({ length: 5 }, (_, i) => `<circle cx="${32 + curve * (0.2 + i * 0.15)}" cy="${14 + i * (h - 14) / 5}" r="1.4" fill="#0b0c0e"/>`).join('')}<rect x="${32 - w / 2 + curve - 1}" y="${4 + h}" width="${w + 2}" height="5" rx="1" fill="#25272c"/>`);
+Object.assign(SVG_ICONS, { mag9x: mag('m9', 50, 10, 0, false), drum556: mag('md', 54, 16, 6, false), mag762x: mag('m7', 48, 14, 8, false) });
+
+// 穿甲弹/独头弹：沿用普通弹图标，弹头涂色 + 角标
+const AP_OF = { a9ap: ['a9', '#3a8a4a', 'AP'], a556ap: ['a556', '#2f6fbf', 'AP'], a762ap: ['a762', '#b02a24', 'AP'], a12slug: ['a12', '#e0a030', 'SLUG'] };
+for (const [k, [base, col, tag]] of Object.entries(AP_OF)) {
+  SVG_ICONS[k] = SVG_ICONS[base].replace('</svg>', `<rect x="4" y="2" width="56" height="5" rx="1" fill="${col}"/><rect x="${tag.length > 2 ? 30 : 40}" y="50" width="${tag.length > 2 ? 32 : 22}" height="12" rx="2" fill="${col}"/><text x="${tag.length > 2 ? 46 : 51}" y="59.5" font-size="9" fill="#fff" text-anchor="middle" font-family="sans-serif" font-weight="800">${tag}</text></svg>`);
+}
+
 export function iconHtml(key) {
   if (WEAPON_ICONS[key]) return `<img src="${WEAPON_ICONS[key]}" alt="" draggable="false">`;
   return SVG_ICONS[key] || '';

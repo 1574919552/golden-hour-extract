@@ -1,6 +1,6 @@
 // 一局游戏：移动、射击、搜刮、撤离
 import * as THREE from 'three';
-import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY, RECOIL_PATTERN, RECOIL_RECOVER, FLINCH, MAPS } from '../data.js';
+import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY, RECOIL_PATTERN, RECOIL_RECOVER, FLINCH, MAPS, ARMOR } from '../data.js';
 import { generate, CELL, N, WALL_H, rayGrid, hasLOS, roomAt } from './map.js';
 import { buildScene, lightPool } from './render.js';
 import { tickLook } from './look.js';
@@ -10,8 +10,8 @@ import { Particles, Decals, Shells } from './fx.js';
 import { moveCircle, rayBox } from './physics.js';
 import { Enemy } from './enemy.js';
 import { keys, mouse, pressed } from '../input.js';
-import { makeGrid, rollLoot, countAmmo, takeAmmo, def, itemValue, gridValue, removeItem, autoAdd, makeItem } from '../inventory.js';
-import { bagGrid } from '../profile.js';
+import { makeGrid, rollLoot, def, itemValue, gridValue, removeItem, autoAdd, makeItem, wstats, armorHit, pickAmmo, takeAmmoKey, countAmmoKey, ammoKeys } from '../inventory.js';
+import { bagGrid, carryGrids } from '../profile.js';
 import * as SFX from '../audio.js';
 import * as Music from '../music.js';
 
@@ -41,7 +41,7 @@ export class Raid {
     this.player = { x: (sp.x + 0.5) * CELL, z: (sp.y + 0.5) * CELL, yaw: Math.random() * 6.28, pitch: 0, hp: 100, stamina: 100, crouch: false, sprinting: false, moving: false, dead: false, bob: 0, eye: EYE };
     this.timeLeft = RAID_TIME; this.elapsed = 0;
     this.kills = 0; this.dmgDealt = 0; this.shots = 0; this.hits = 0; this.killList = [];
-    this.active = this.lo.primary ? 'primary' : 'sidearm';
+    this.active = this.firstSlot();
     this.fireT = 0; this.reloadT = 0; this.reloadDur = 1; this.healT = 0; this.healDur = 1; this.healItem = null;
     this.recAcc = 0; this.sprayN = 0; this.lastShot = -9; this.bloom = 0; this.ads = false; this.adsK = 0; this.mdx = 0; this.mdy = 0; this.reloadEmpty = false;
     this.combatHoldT = 0; this.musicState = 'calm';
@@ -81,9 +81,11 @@ export class Raid {
   rel(x, z) { const P = this.player, ang = Math.atan2(x - P.x, z - P.z) - P.yaw; return { dist: Math.hypot(x - P.x, z - P.z), pan: Math.sin(-ang) * -0.9 }; }
   later(t, fn) { this.sched.push({ t, fn }); }
   itemName(it) { return ITEMS[it.key].name; }
-  grids() { const g = [this.lo.pockets]; const b = bagGrid(this.lo.backpack); if (b) g.push(b); return g; }
-  curWeapon() { const it = this.lo[this.active]; return it ? { item: it, W: WEAPONS[ITEMS[it.key].weapon], slot: this.active } : null; }
-  reserve() { const w = this.curWeapon(); return w ? countAmmo(this.grids(), w.W.caliber) : 0; }
+  grids() { return carryGrids(this.lo); }
+  firstSlot() { return ['primary', 'primary2', 'sidearm'].find(s => this.lo[s]) || 'sidearm'; }
+  curWeapon() { const it = this.lo[this.active]; return it ? { item: it, W: wstats(it), slot: this.active } : null; }
+  // 备弹：下次换弹会装的那种子弹还剩多少
+  reserve() { const w = this.curWeapon(); if (!w) return 0; const k = w.item.ammoNext || pickAmmo(this.grids(), w.item); return k ? countAmmoKey(this.grids(), k) : 0; }
   carriedValue() { let v = 0; for (const g of [...this.grids(), this.lo.secure]) v += gridValue(g); return v; }
   zoneName() { const r = roomAt(this.map, this.player.x, this.player.z); return r ? r.name : '走廊'; }
   spreadNow() {
@@ -107,7 +109,7 @@ export class Raid {
   // ---------- 第一人称枪模 ----------
   buildViewmodel() {
     const w = this.curWeapon();
-    this.vmx.set(w ? ITEMS[w.item.key].weapon : null);
+    this.vmx.set(w ? ITEMS[w.item.key].weapon : null, w ? w.item.mods : null);
     this.vm = this.vmx.gun ? this.vmx.root : null;
     this.fireT = w ? w.W.draw : 0.25; // 举枪过程中不能开火
     if (w) SFX.foley('draw');
@@ -116,7 +118,7 @@ export class Raid {
   // 先画世界，再画枪模（带瞄准镜时先渲染镜内画面）
 
   onGearChanged() {
-    if (!this.lo[this.active]) this.active = this.lo.primary ? 'primary' : 'sidearm';
+    if (!this.lo[this.active]) this.active = this.firstSlot();
     this.reloadT = 0; this.buildViewmodel();
   }
 
@@ -167,8 +169,10 @@ export class Raid {
 
     if (pressed.has('KeyC') || pressed.has('ControlLeft')) P.crouch = !P.crouch;
     if (pressed.has('Digit1')) this.switchTo('primary');
-    if (pressed.has('Digit2')) this.switchTo('sidearm');
+    if (pressed.has('Digit2')) this.switchTo('primary2');
+    if (pressed.has('Digit3')) this.switchTo('sidearm');
     if (pressed.has('KeyR')) this.startReload();
+    if (pressed.has('KeyT')) this.cycleAmmo();
     if (pressed.has('Digit4')) this.startHeal();
 
     let fx = 0, fz = 0;
@@ -214,9 +218,20 @@ export class Raid {
     if (pressed.has('KeyM')) { this.bigMap = !this.bigMap; this.hud.toggleBig(this.bigMap); }
   }
 
-  startReload() {
+  // T：换弹种（身上有的同口径子弹之间轮换），然后换弹
+  cycleAmmo() {
     const w = this.curWeapon(); if (!w || this.reloadT > 0) return;
-    if (w.item.mag >= w.W.mag) return;
+    const have = ammoKeys(w.W.caliber).filter(k => countAmmoKey(this.grids(), k) > 0);
+    const cur = w.item.ammoNext || w.item.ammo, others = have.filter(k => k !== cur);
+    if (!others.length) { this.hud.banner('<b>没有其他弹种</b>', 'warn', 1.2); return; }
+    const next = have[(have.indexOf(cur) + 1) % have.length] || others[0];
+    w.item.ammoNext = next === w.item.ammo ? null : next;
+    this.hud.banner(`<span>切换弹种</span><b>${ITEMS[next].name}</b>`, '', 1.2);
+    this.startReload(true);
+  }
+  startReload(force = false) {
+    const w = this.curWeapon(); if (!w || this.reloadT > 0) return;
+    if (w.item.mag >= w.W.mag && !(force && w.item.ammoNext)) return;
     if (this.reserve() <= 0) { this.hud.banner('<b>背包里没有对应弹药</b>', 'warn', 1.4); return; }
     this.reloadEmpty = w.item.mag === 0;
     this.cancelHeal(); this.reloadDur = this.reloadT = this.reloadEmpty ? w.W.reloadEmpty : w.W.reload; this.relPrev = 0; SFX.reload();
@@ -232,13 +247,20 @@ export class Raid {
   }
   finishReload() {
     const w = this.curWeapon(); if (!w) return;
-    const n = takeAmmo(this.grids(), w.W.caliber, w.W.mag - w.item.mag); w.item.mag += n; this.app.refreshLoot();
+    const gs = this.grids(), key = w.item.ammoNext || pickAmmo(gs, w.item); w.item.ammoNext = null;
+    if (!key) return;
+    if (key !== w.item.ammo) {
+      // 换了弹种：枪里剩下的子弹退回身上
+      if (w.item.mag > 0) { const r = makeItem(w.item.ammo); r.qty = w.item.mag; if (!gs.some(g => autoAdd(g, r))) this.dropItem(r); }
+      w.item.mag = 0; w.item.ammo = key;
+    }
+    const n = takeAmmoKey(gs, key, w.W.mag - w.item.mag); w.item.mag += n; this.app.refreshLoot();
   }
 
   fire(w) {
     const P = this.player, W = w.W;
     this.fireT = 60 / W.rpm; w.item.mag--; this.shots++;
-    SFX.shot(W.sound); this.noise(P.x, P.z, 30, true);
+    SFX.shot(W.sound, 0, W.noise < 0.7 ? 16 : 0); this.noise(P.x, P.z, 30 * W.noise, W.noise >= 0.7);
     // 混合式后坐力：连射前 8 发按固定规律上跳（可以练习压枪），之后加随机左右偏移；一部分上跳停火后自动回正
     if (this.elapsed - this.lastShot > 60 / W.rpm * 1.6 + 0.12) this.sprayN = 0;
     const i = this.sprayN++, PAT = RECOIL_PATTERN, n = PAT.v.length;
@@ -258,7 +280,7 @@ export class Raid {
       const res = this.trace(o, dir, W.range * 1.6);
       if (res.enemy) {
         const fall = Math.max(0.45, 1 - Math.max(0, res.t - W.range * 0.6) / W.range);
-        const r = res.enemy.damage(W.dmg * fall * (0.92 + Math.random() * 0.16), res.head, P.x, P.z);
+        const r = res.enemy.damage(W.dmg * fall * (0.92 + Math.random() * 0.16), res.head, P.x, P.z, W.pen);
         this.dmgDealt += r.dmg; this.hits++;
         if (p === 0 || Math.random() < 0.3) { SFX.hit(res.head); SFX.impact('flesh'); }
         this.blood(res.point, dir, res.head); res.enemy.stagger = res.head ? FLINCH.head : FLINCH.body;
@@ -314,10 +336,9 @@ export class Raid {
     if (!hit && dist > 4 && Math.random() < 0.55) SFX.whiz(Math.sin(-(Math.atan2(e.x - P.x, e.z - P.z) - P.yaw)) * -0.9);
     if (!hit || P.dead) return;
     let dmg = e.W.dmg * (0.85 + Math.random() * 0.25) * (e.W.pellets > 1 ? 3 : 1);
-    const head = Math.random() < 0.1;
+    const head = Math.random() < ARMOR.headChance;
     if (head) dmg *= 1.8;
-    const ar = this.lo.armor;
-    if (ar && !head && ar.dur > 0) { const A = ITEMS[ar.key].armor; const cut = dmg * A.cut * Math.min(1, 0.4 + ar.dur / A.dur); dmg -= cut; ar.dur = Math.max(0, ar.dur - cut * 0.4); }
+    dmg = armorHit(head ? this.lo.helmet : this.lo.armor, dmg, e.T.pen || 1);
     P.hp -= dmg; SFX.hurt(); this.cancelHeal(); this.combatHoldT = 5.0;
     this.shake = Math.min(1.2, this.shake + dmg / 30); if (dmg > 28) SFX.ring(Math.min(1, dmg / 50));
     this.hud.damageFrom(e.x, e.z, dmg);

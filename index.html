@@ -68,7 +68,7 @@ kbd { font-family: inherit; display: inline-flex; align-items: center; justify-c
 
 #h-vitals { position: absolute; left: 3.6rem; bottom: 3.2rem; width: 26rem; }
 #h-vitals .hrow { display: flex; align-items: baseline; gap: .8rem; margin-bottom: .5rem; }
-#h-hp { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: .9; } .hk { font-size: var(--f1); letter-spacing: .3em; opacity: .7; } #h-armor { margin-left: auto; font-size: var(--f2); color: #9fd3ff; font-weight: 600; }
+#h-hp { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: .9; } .hk { font-size: var(--f1); letter-spacing: .3em; opacity: .7; } #h-armor { margin-left: auto; font-size: var(--f2); color: #9fd3ff; font-weight: 600; display: flex; gap: .8rem; } #h-armor .brk { color: #ff6a5a; text-decoration: line-through; }
 #h-hbar { position: relative; height: .9rem; background: rgba(8, 6, 5, .6); transform: skewX(-20deg); overflow: hidden; } #h-hbar i { position: absolute; inset: 0; transform-origin: left; } #h-hghost { background: #ff4326; } #h-hfill { background: #fff; }
 #h-vitals.crit #h-hfill { background: var(--en); } #h-vitals.crit #h-hp { color: var(--en); }
 #h-sbar { height: .3rem; background: rgba(8, 6, 5, .5); margin-top: .5rem; transform: skewX(-20deg); } #h-sfill { display: block; height: 100%; background: var(--or2); transform-origin: left; }
@@ -137,7 +137,7 @@ kbd { font-family: inherit; display: inline-flex; align-items: center; justify-c
 .col.stash { flex: none; width: calc(var(--cell) * 10 + 2rem); }
 .stash-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 1rem; }
 .gp-slots { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-bottom: 1.2rem; }
-.gp-slot.s-primary { grid-column: span 2; }
+.gp-slot.s-primary, .gp-slot.s-primary2 { grid-column: span 2; }
 .gp-sec { margin-bottom: 1.2rem; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.4rem 1rem; } .stats div { display: flex; flex-direction: column; } .stats b { font-size: 3rem; font-variant-numeric: tabular-nums; line-height: 1; } .stats span { font-size: var(--f0); letter-spacing: .2em; opacity: .6; margin-top: .3rem; }
 .checks { display: flex; flex-direction: column; gap: .5rem; } .ck { font-size: var(--f2); padding: .7rem 1.2rem; background: rgba(255, 255, 255, .04); border-left: .3rem solid; } .ck.warn { border-color: var(--or2); color: #ffd9a8; } .ck.ok { border-color: var(--good); color: var(--good); }
