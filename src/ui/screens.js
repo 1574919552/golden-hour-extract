@@ -1,0 +1,248 @@
+// 局外（仓库 / 商人 / 出发）与局内菜单（搜刮界面、暂停、结算）
+import { ITEMS, TRADER_STOCK, SELL_RATE, RARITY, WEAPONS } from '../data.js';
+import { makeItem, autoAdd, removeItem, findEntry, def, itemValue, gridValue, findSpot, place, countAmmo } from '../inventory.js';
+import { bagGrid, freeKit, saveProfile, resetProfile } from '../profile.js';
+import { renderGrid, renderSlot, setGridHooks, clearTargets, fmt, itemEl, hideTip, closeMenu, registerEater } from './grid-ui.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const SLOTS = [['primary', '主武器'], ['sidearm', '手枪'], ['armor', '护甲'], ['backpack', '背包']];
+
+export class Screens {
+  constructor(app) {
+    this.app = app; this.root = $('#ui'); this.mode = null; this.tab = 'stash';
+    setGridHooks({ refresh: () => this.refresh(), menu: (it, src) => this.menuFor(it, src), toast: m => this.toast(m) });
+  }
+  get p() { return this.app.profile; }
+  get lo() { return this.app.profile.loadout; }
+
+  show(mode, data) { this.mode = mode; this.data = data; this.root.classList.remove('hidden'); this.root.dataset.mode = mode; hideTip(); closeMenu(); this.refresh(); }
+  hide() { this.mode = null; this.root.classList.add('hidden'); clearTargets(); hideTip(); closeMenu(); }
+
+  toast(msg) {
+    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+    setTimeout(() => t.classList.add('out'), 1600); setTimeout(() => t.remove(), 2000);
+  }
+
+  refresh() {
+    clearTargets();
+    if (this.mode === 'hideout') this.drawHideout();
+    else if (this.mode === 'loot') this.drawLoot();
+    else if (this.mode === 'pause') this.drawPause();
+    else if (this.mode === 'result') this.drawResult();
+  }
+
+  // ---------- 装备面板（局外局内共用） ----------
+  gearPanel(host, owner) {
+    host.innerHTML = `<div class="gp-slots"></div><div class="gp-sec"><div class="sech">口袋</div><div class="g-pockets"></div></div><div class="gp-sec"><div class="sech">背包 <i class="bagv"></i></div><div class="g-bag"></div></div><div class="gp-sec"><div class="sech">安全箱 <i>死亡不掉落</i></div><div class="g-secure"></div></div>`;
+    const sl = $('.gp-slots', host);
+    for (const [k, label] of SLOTS) {
+      const d = document.createElement('div'); d.className = 'gp-slot s-' + k; sl.appendChild(d);
+      renderSlot(d, label, () => this.lo[k], v => { this.lo[k] = v; if (owner === 'raid' && (k === 'primary' || k === 'sidearm')) this.app.raid?.onGearChanged(); }, it => def(it).slot === k, owner);
+    }
+    renderGrid($('.g-pockets', host), this.lo.pockets, { owner });
+    const bg = bagGrid(this.lo.backpack);
+    if (bg) { renderGrid($('.g-bag', host), bg, { owner }); $('.bagv', host).textContent = fmt(gridValue(bg)); }
+    else $('.g-bag', host).innerHTML = '<div class="empty">未装备背包</div>';
+    renderGrid($('.g-secure', host), this.lo.secure, { owner, cls: 'secure' });
+  }
+
+  // ---------- 局外 ----------
+  drawHideout() {
+    const p = this.p, st = p.stats;
+    this.root.innerHTML = `
+      <div class="ho">
+        <div class="topbar">
+          <div class="brand"><span class="kicker">至日酒店 · 47F</span><b>GOLDEN<em>HOUR</em></b><span class="mode">撤 离 行 动</span></div>
+          <div class="tabs">${[['stash', '仓库与配装'], ['trader', '商人'], ['deploy', '出发']].map(([k, n]) => `<button class="tab ${this.tab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('')}</div>
+          <div class="money"><span>资金</span><b>${fmt(p.money)}</b></div>
+        </div>
+        <div class="ho-body"></div>
+      </div>`;
+    this.root.querySelectorAll('.tab').forEach(b => b.onclick = () => { this.tab = b.dataset.t; this.refresh(); });
+    const body = $('.ho-body', this.root);
+    if (this.tab === 'stash' || this.tab === 'trader') {
+      body.innerHTML = `<div class="col gear"><div class="colh">当前配装 <i>拖拽装备 · 右键更多操作</i></div><div class="gear-host"></div></div>
+        <div class="col mid"></div>
+        <div class="col stash"><div class="colh">仓库 <i>${fmt(gridValue(p.stash))}</i></div><div class="stash-scroll"><div class="stash-host"></div></div></div>`;
+      this.gearPanel($('.gear-host', body), 'hideout');
+      renderGrid($('.stash-host', body), p.stash, { owner: 'stash' });
+      const mid = $('.mid', body);
+      if (this.tab === 'trader') this.drawTrader(mid);
+      else this.drawSummary(mid);
+    } else this.drawDeploy(body);
+  }
+
+  drawSummary(mid) {
+    const p = this.p, st = p.stats, lo = this.lo;
+    const warn = this.deployWarnings();
+    mid.innerHTML = `<div class="colh">行动档案</div>
+      <div class="stats">${[['出击', st.raids], ['成功撤离', st.extracts], ['阵亡', st.deaths], ['击杀', st.kills], ['撤离率', st.raids ? Math.round(st.extracts / st.raids * 100) + '%' : '—'], ['最高带出', fmt(st.best)]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+      <div class="colh" style="margin-top:2.4rem">出发检查</div>
+      <div class="checks">${warn.length ? warn.map(w => `<div class="ck warn">⚠ ${w}</div>`).join('') : '<div class="ck ok">✓ 装备齐全，可以出发</div>'}</div>
+      <div class="how"><div class="colh">玩法</div>
+        <p>进入酒店顶层，<b>搜刮</b>容器和尸体里的值钱物品，然后赶到本局开放的<b>撤离点</b>站满 8 秒撤离。</p>
+        <p>成功撤离，身上所有东西都会带回仓库；<b>阵亡</b>或超时则丢失全部装备，只有<b>安全箱</b>里的东西能保住。</p>
+        <p class="keys"><kbd>WASD</kbd> 移动 <kbd>Shift</kbd> 冲刺 <kbd>C</kbd> 蹲下 <kbd>右键</kbd> 瞄准 <kbd>R</kbd> 换弹 <kbd>F</kbd> 搜索 <kbd>Tab</kbd> 背包 <kbd>4</kbd> 治疗 <kbd>M</kbd> 地图</p>
+      </div>
+      <button class="btn go" id="go">开始行动</button>
+      ${lo.primary || lo.sidearm ? '' : '<button class="btn ghost" id="kit">领取免费保底装备</button>'}`;
+    $('#go', mid).onclick = () => this.tryDeploy();
+    if ($('#kit', mid)) $('#kit', mid).onclick = () => { freeKit(this.p); saveProfile(this.p); this.toast('已领取：P9 手枪 + 9mm 子弹 + 绷带'); this.refresh(); };
+  }
+
+  deployWarnings() {
+    const lo = this.lo, w = [];
+    if (!lo.primary && !lo.sidearm) w.push('没有装备任何武器');
+    for (const s of ['primary', 'sidearm']) if (lo[s]) { const W = WEAPONS[ITEMS[lo[s].key].weapon]; const n = countAmmo([lo.pockets, bagGrid(lo.backpack)].filter(Boolean), W.caliber); if (n + lo[s].mag < W.mag) w.push(`${ITEMS[lo[s].key].short} 的备弹不足`); }
+    if (!lo.armor) w.push('没有护甲');
+    if (!lo.backpack) w.push('没有背包，只能用口袋装东西');
+    const meds = [lo.pockets, bagGrid(lo.backpack)].filter(Boolean).some(g => g.items.some(e => ITEMS[e.item.key].type === 'med'));
+    if (!meds) w.push('没带医疗物品');
+    return w;
+  }
+  tryDeploy() {
+    if (!this.lo.primary && !this.lo.sidearm) { this.toast('至少要装备一把武器'); return; }
+    this.app.startRaid();
+  }
+
+  drawTrader(mid) {
+    mid.innerHTML = `<div class="colh">军需商人「老陈」 <i>拖物品到下方出售</i></div><div class="shop"></div><div class="sellzone" data-drop="1">⇣ 拖到这里出售 ⇣</div>`;
+    const shop = $('.shop', mid);
+    for (const k of TRADER_STOCK) {
+      const d = ITEMS[k]; const can = this.p.money >= d.price;
+      const row = document.createElement('div'); row.className = 'sh-row' + (can ? '' : ' poor');
+      const ie = itemEl(makeItem(k)); ie.classList.add('in-slot'); ie.style.width = ie.style.height = ''; ie.style.padding = '.4rem .5rem';
+      row.innerHTML = `<div class="sh-ic"></div><div class="sh-t"><b style="color:${RARITY[d.rarity].color}">${d.name}</b><span>${d.stack ? `一组 ${d.stack} 发` : d.type === 'weapon' ? `${WEAPONS[d.weapon].dmg} 伤害 · ${WEAPONS[d.weapon].rpm} RPM` : d.type === 'armor' ? `防护 ${d.armor.cls} 级 · 减伤 ${Math.round(d.armor.cut * 100)}%` : d.type === 'backpack' ? `容量 ${d.grid[0]}×${d.grid[1]}` : d.type === 'med' ? `恢复 ${d.heal}` : ''}</span></div><button class="btn sm">${fmt(d.price)}</button>`;
+      $('.sh-ic', row).appendChild(ie);
+      $('button', row).onclick = () => this.buy(k);
+      shop.appendChild(row);
+    }
+    // 出售区：作为一个特殊的放置目标
+    const sz = $('.sellzone', mid);
+    this.registerSellZone(sz);
+  }
+  registerSellZone(el) {
+    // 复用装备槽机制：接受任何物品，放入即卖出
+    renderSellSlot(el, it => this.sell(it));
+  }
+  buy(k) {
+    const d = ITEMS[k]; if (this.p.money < d.price) { this.toast('资金不足'); return; }
+    const it = makeItem(k);
+    if (!autoAdd(this.p.stash, it)) { this.toast('仓库放不下了'); return; }
+    this.p.money -= d.price; saveProfile(this.p); this.refresh();
+  }
+  sell(it) {
+    const v = Math.round(itemValue(it) * SELL_RATE);
+    if (def(it).type === 'backpack' && it.grid && it.grid.items.length) { this.toast('先清空背包'); return false; }
+    this.p.money += v; saveProfile(this.p); this.toast(`卖出 ${def(it).name}  +${fmt(v)}`); return true;
+  }
+
+  drawDeploy(body) {
+    const lo = this.lo; const warn = this.deployWarnings();
+    const gearVal = [lo.primary, lo.sidearm, lo.armor, lo.backpack].filter(Boolean).reduce((a, i) => a + itemValue(i), 0) + gridValue(lo.pockets) + (bagGrid(lo.backpack) ? gridValue(bagGrid(lo.backpack)) : 0);
+    body.innerHTML = `<div class="deploy">
+      <div class="dp-map"><span class="kicker">行动目标</span><b>至日酒店 · 47F 空中层</b><p>酒店顶层被私人武装接管。保安、雇佣兵和「至日卫队」在楼层里巡逻，金库和展柜里藏着最值钱的东西。每局楼层布局随机，四个撤离点里只有两个开放。</p>
+      <div class="dp-row"><div><b>15:00</b><span>行动时限</span></div><div><b>11</b><span>敌人数量</span></div><div><b>2 / 4</b><span>开放撤离点</span></div><div><b>${fmt(gearVal)}</b><span>携带装备价值</span></div></div></div>
+      <div class="checks">${warn.length ? warn.map(w => `<div class="ck warn">⚠ ${w}</div>`).join('') : '<div class="ck ok">✓ 装备齐全，可以出发</div>'}</div>
+      <div class="dp-risk">阵亡将失去身上全部装备（安全箱除外）</div>
+      <button class="btn go big" id="go">进入酒店</button></div>`;
+    $('#go', body).onclick = () => this.tryDeploy();
+  }
+
+  // ---------- 局内：搜刮 / 背包 ----------
+  drawLoot() {
+    const c = this.data;
+    this.root.innerHTML = `<div class="lootv">
+      <div class="col gear"><div class="colh">你的装备 <i>背包价值 ${fmt(this.app.raid.carriedValue())}</i></div><div class="gear-host"></div></div>
+      <div class="col cont">${c ? `<div class="colh">${c.name} <i class="lp"></i></div><div class="lp-bar"><i></i></div><div class="cont-host"></div>` : '<div class="colh">背包</div><div class="hint">靠近容器按 <kbd>F</kbd> 搜索。右键物品可以使用、装备或丢弃。</div>'}</div>
+      <div class="lk">右键：快速转移 · 拖动中按 <kbd>R</kbd> 旋转 · <kbd>Tab</kbd>/<kbd>F</kbd>/<kbd>Esc</kbd> 关闭（搜索时游戏不会暂停）</div></div>`;
+    this.gearPanel($('.gear-host', this.root), 'raid');
+    if (c) renderGrid($('.cont-host', this.root), c.grid, { owner: 'cont' });
+    this.lootProgress(this._lp);
+  }
+  lootProgress(f) {
+    this._lp = f; const bar = $('.lp-bar i', this.root), lab = $('.lp', this.root); if (!bar) return;
+    bar.parentElement.classList.toggle('on', f != null); bar.style.transform = `scaleX(${f == null ? 0 : Math.min(1, f)})`;
+    lab.textContent = f != null ? '搜索中…' : this.data && this.data.grid.items.length ? '' : '空的';
+  }
+
+  // ---------- 右键菜单 ----------
+  menuFor(item, src) {
+    const d = def(item), out = [];
+    const raid = this.mode === 'loot' ? this.app.raid : null;
+    const lo = this.lo;
+    const fromGrid = src.kind === 'grid' ? src.grid : null;
+    const take = () => { if (fromGrid) removeItem(fromGrid, item); else src.set(null); };
+    const putBack = () => { if (fromGrid) autoAdd(fromGrid, item); else src.set(item); };
+    const toGrids = gs => { take(); for (const g of gs) if (g && autoAdd(g, item)) return true; putBack(); this.toast('放不下了'); return false; };
+    const playerGrids = [lo.pockets, bagGrid(lo.backpack)].filter(Boolean);
+
+    if (d.slot && src.kind === 'grid') out.push({ label: '装备', fn: () => this.equip(item, fromGrid) });
+    if (raid) {
+      if (src.owner === 'cont') out.push({ label: '拿取', fn: () => toGrids(playerGrids) });
+      if (src.owner === 'raid' && this.data) out.push({ label: '放入' + this.data.name, fn: () => toGrids([this.data.grid]) });
+      if (src.owner === 'raid' && src.kind === 'grid' && src.grid !== lo.secure && lo.secure) out.push({ label: '放进安全箱', fn: () => toGrids([lo.secure]) });
+      if (d.type === 'med' && src.owner === 'raid' && fromGrid) out.push({ label: '使用', fn: () => { raid.startHeal(item, fromGrid); this.app.closeLoot(); } });
+      if (src.kind === 'slot') out.push({ label: '卸下到背包', fn: () => { if (d.type === 'backpack') { this.toast('背包不能卸下到自己里面'); return; } toGrids(playerGrids); raid.onGearChanged(); } });
+      if (src.owner !== 'cont') out.push({ label: '丢在地上', danger: true, fn: () => { if (d.type === 'backpack' && item.grid && item.grid.items.length) { this.toast('先清空背包'); return; } take(); raid.dropItem(item); raid.onGearChanged(); } });
+    } else {
+      if (src.owner !== 'stash') out.push({ label: '放回仓库', fn: () => { if (d.type === 'backpack' && src.kind === 'slot' && item.grid && item.grid.items.length) { this.unequipBag(); return; } toGrids([this.p.stash]); } });
+      if (src.owner === 'stash') out.push({ label: '放进背包', fn: () => toGrids(playerGrids) });
+      out.push({ label: `出售 <i>${fmt(itemValue(item) * SELL_RATE)}</i>`, fn: () => { if (this.sell(item)) take(); } });
+    }
+    return out;
+  }
+  equip(item, grid) {
+    const d = def(item), cur = this.lo[d.slot];
+    removeItem(grid, item);
+    if (cur) {
+      if (d.type === 'backpack' && cur.grid && cur.grid.items.length) {
+        // 换背包：东西搬到新背包里，放不下的留在原处
+        const ng = bagGrid(item); const left = [];
+        for (const e of [...cur.grid.items]) { removeItem(cur.grid, e.item); if (!autoAdd(ng, e.item)) left.push(e.item); }
+        for (const it of left) if (!autoAdd(grid, it)) { autoAdd(cur.grid, it); }
+      }
+      if (!autoAdd(grid, cur)) { autoAdd(grid, item); this.toast('没有空间交换'); return; }
+    }
+    item.rot = false; this.lo[d.slot] = item;
+    if (this.mode === 'loot') this.app.raid.onGearChanged();
+    this.refresh();
+  }
+  unequipBag() {
+    const b = this.lo.backpack; if (!b) return;
+    for (const e of [...b.grid.items]) { if (autoAdd(this.p.stash, e.item)) removeItem(b.grid, e.item); }
+    if (b.grid.items.length) { this.toast('仓库放不下背包里的东西'); return; }
+    if (autoAdd(this.p.stash, b)) this.lo.backpack = null; else this.toast('仓库满了');
+  }
+
+  // ---------- 暂停 ----------
+  drawPause() {
+    const s = this.app.settings;
+    this.root.innerHTML = `<div class="pause"><span class="kicker">行动进行中</span><h1>已暂停</h1>
+      <div class="pz-set"><label>鼠标灵敏度 <output>${s.sens.toFixed(2)}</output></label><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${s.sens}">
+      <label>音量 <output>${Math.round(s.vol * 100)}%</output></label><input type="range" id="vol" min="0" max="1" step="0.05" value="${s.vol}"></div>
+      <button class="btn go" id="resume">继续</button><button class="btn ghost" id="quit">放弃行动（视为阵亡）</button></div>`;
+    const sens = $('#sens', this.root), vol = $('#vol', this.root);
+    sens.oninput = () => { s.sens = +sens.value; sens.previousElementSibling.querySelector('output').textContent = s.sens.toFixed(2); this.app.saveSettings(); };
+    vol.oninput = () => { s.vol = +vol.value; vol.previousElementSibling.querySelector('output').textContent = Math.round(s.vol * 100) + '%'; this.app.saveSettings(); };
+    $('#resume', this.root).onclick = () => this.app.resume();
+    const q = $('#quit', this.root); q.onclick = () => { if (q.dataset.armed) this.app.raid.finish('dead'); else { q.dataset.armed = 1; q.textContent = '再点一次确认放弃'; q.classList.add('armed'); } };
+  }
+
+  // ---------- 结算 ----------
+  drawResult() {
+    const r = this.data;
+    const T = { extract: ['撤离成功', 'win', `从「${r.extractName}」安全撤离`], dead: ['阵亡', 'lose', r.killer ? `被「${r.killer}」击倒` : '行动失败'], mia: ['失踪', 'lose', '超过行动时限，未能撤离'] }[r.result];
+    const mm = Math.floor(r.time / 60), ss = String(Math.floor(r.time % 60)).padStart(2, '0');
+    this.root.innerHTML = `<div class="result"><span class="kicker">行动结束 · 至日酒店 47F</span><div class="e-t ${T[1]}">${T[0]}</div><div class="e-sub">${T[2]}</div>
+      <div class="e-row"><div><b>${r.result === 'extract' ? fmt(r.value) : fmt(r.saved)}</b><span>${r.result === 'extract' ? '带出物资价值' : '安全箱保住'}</span></div><div><b>${r.kills}</b><span>击杀</span></div><div><b>${r.dmg}</b><span>造成伤害</span></div><div><b>${Math.round(r.acc * 100)}%</b><span>命中率</span></div><div><b>${mm}:${ss}</b><span>存活时间</span></div></div>
+      ${r.result !== 'extract' && r.lost ? `<div class="e-lost">损失装备与物资 <b>${fmt(r.lost)}</b></div>` : ''}
+      ${r.unloaded ? `<div class="e-sub" style="margin:0">${r.unloaded} 件战利品已自动存入仓库</div>` : ''}
+      ${r.items && r.items.length ? `<div class="e-items">${r.items.map(i => `<span style="color:${RARITY[ITEMS[i].rarity].color}">${ITEMS[i].name}</span>`).join('')}</div>` : ''}
+      <button class="btn go" id="back">返回仓库</button></div>`;
+    $('#back', this.root).onclick = () => { this.tab = 'stash'; this.app.toHideout(); };
+  }
+}
+
+// 出售区：一个「吃掉」物品的槽位
+function renderSellSlot(el, onSell) { registerEater(el, onSell); }
