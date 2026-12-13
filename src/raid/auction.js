@@ -14,42 +14,39 @@ function wallPanel(lit){
   let seed=127;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const texture=canvas(512,896,c=>{
-    c.fillStyle='#542e22';c.fillRect(0,0,512,896);
-    for(let i=0;i<2600;i++){
-      const x=rand()*512, y=rand()*1000-250, f=.004+rand()*.009;
-      c.strokeStyle=rand()<.52?'#efae691c':'#10060530';
-      c.lineWidth=.4+rand()*1.5;c.beginPath();
-      for(let j=0;j<=400;j+=12)c.lineTo(x+Math.sin((j+y)*f+x*.07)*4,y+j);
-      c.stroke();
+    // 上部酒红丝绸墙布，下部黑色大理石护墙板
+    c.fillStyle='#5a1820';c.fillRect(0,0,512,603);
+    for(let y=0;y<603;y+=2){c.fillStyle=y%4?'rgba(0,0,0,.05)':'rgba(255,190,170,.035)';c.fillRect(0,y,512,1);}
+    c.strokeStyle='rgba(150,60,62,.5)';c.lineWidth=5;
+    for(let gx=0;gx<=512;gx+=128)for(let gy=-64;gy<=640;gy+=128){
+      const x=gx+((gy/128)&1?64:0);
+      c.beginPath();c.moveTo(x,gy-36);c.lineTo(x+24,gy);c.lineTo(x,gy+36);c.lineTo(x-24,gy);c.closePath();c.stroke();
     }
-    for(const [x,y,w,h] of [[21,48,470,527],[21,621,470,213]]){
-      const edge=c.createLinearGradient(x,y,x+w,y+h);
-      edge.addColorStop(0,'#775036');edge.addColorStop(.42,'#e2af62');edge.addColorStop(1,'#926639');
-      for(const [d,color,width] of [[0,'#240f0c',17],[4,'#814a2b',6],[16,edge,5],[24,edge,2]]){
-        c.strokeStyle=color;c.lineWidth=width;c.strokeRect(x+d,y+d,w-2*d,h-2*d);
-      }
-      for(const sx of [-1,1])for(const sy of [-1,1]){
-        c.save();c.translate(x+(sx<0?w:0),y+(sy<0?h:0));c.scale(sx,sy);
-        c.strokeStyle='#c39855';c.lineWidth=4;c.strokeRect(12,12,53,53);c.strokeRect(32,32,20,20);c.restore();
-      }
+    c.fillStyle='#161214';c.fillRect(0,603,512,293);
+    for(let i=0;i<60;i++){
+      let x=rand()*512,y=603+rand()*293;c.strokeStyle=i%5?'rgba(110,100,98,.35)':'rgba(215,205,195,.5)';c.lineWidth=1;
+      c.beginPath();c.moveTo(x,y);for(let k=0;k<12;k++){x+=rand()*30-10;y+=rand()*14-7;c.lineTo(x,y);}c.stroke();
     }
-    c.save();c.translate(256,548);
-    for(let i=-9;i<=9;i++){
-      c.save();c.rotate(i*.113);c.fillStyle=i%2?'#966737':'#d7ad62';
-      c.fillRect(-2,-(i%2?124:167),4,i%2?106:149);c.restore();
+    const edge=c.createLinearGradient(0,0,512,896);
+    edge.addColorStop(0,'#8a6a3c');edge.addColorStop(.45,'#d2ad6c');edge.addColorStop(1,'#8f6c3e');
+    c.strokeStyle=edge;c.lineWidth=7;c.strokeRect(34,40,444,530);
+    c.lineWidth=6;c.strokeRect(34,640,444,180);
+    // 阶梯形抹角
+    for(const sx of [-1,1])for(const sy of [-1,1]){
+      c.save();c.translate(256+sx*222,305+sy*265);c.scale(sx,sy);
+      c.lineWidth=5;c.beginPath();c.moveTo(-40,-14);c.lineTo(-14,-14);c.lineTo(-14,-40);c.stroke();c.restore();
     }
-    c.restore();
     if(lit){
       const halo=c.createRadialGradient(256,360,0,256,360,245);
-      halo.addColorStop(0,'#ffdea4aa');halo.addColorStop(.46,'#ffb65c38');halo.addColorStop(1,'#ffbe7800');
-      c.fillStyle=halo;c.fillRect(0,0,512,630);
+      halo.addColorStop(0,'#ffdea488');halo.addColorStop(.46,'#ffb65c30');halo.addColorStop(1,'#ffbe7800');
+      c.fillStyle=halo;c.fillRect(0,0,512,603);
     }
     const shade=c.createLinearGradient(0,0,0,896);
-    for(const [t,a] of [[0,.78],[.22,.06],[.55,.03],[.68,.37],[.74,.17],[1,.77]])shade.addColorStop(t,'rgba(18,9,7,'+a+')');
+    for(const [t,a] of [[0,.55],[.2,.04],[.62,.02],[.67,.3],[.72,.08],[1,.6]])shade.addColorStop(t,'rgba(18,9,7,'+a+')');
     c.fillStyle=shade;c.fillRect(0,0,512,896);
   });
-  texture.anisotropy=4;
-  return new T.MeshStandardMaterial({map:texture,roughness:.48,emissiveMap:texture,emissive:lit?0xb99472:0x967d6a});
+  texture.anisotropy=8;
+  return new T.MeshStandardMaterial({map:texture,roughness:.55,emissiveMap:texture,emissive:lit?0x9c7c64:0x7c6658});
 }
 
 export function panelBay(group,M,lit){
@@ -60,9 +57,8 @@ export function panelBay(group,M,lit){
   const face=new T.Mesh(new T.PlaneGeometry(2,3.4),lit?M.warmPanel:M.panel);
   face.position.set(0,1.7,.019);group.add(face);
   box(2,.17,.07,M.onyx,0,.085,.035);
-  box(2,.075,.09,M.wood,0,1.11,.045);
-  box(2,.018,.1,M.gilding,0,1.15,.05);
-  box(2,.12,.1,M.wood,0,3.29,.05);
+  box(2,.075,.09,M.blackStone,0,1.11,.045);
+  box(2,.12,.1,M.blackStone,0,3.29,.05);
   if(!lit)return;
   box(.14,.46,.075,M.gilding,0,1.94,.07);
   box(.055,.058,.19,M.gilding,0,1.81,.16);
@@ -148,6 +144,102 @@ function harbor(){
   return new T.MeshStandardMaterial({map:paint,emissiveMap:paint,emissive:0x938063,roughness:.71});
 }
 
+// 酒红丝绸墙布：一张 1 米见方的团花，按世界尺寸平铺
+function silk(){
+  const tex=canvas(256,256,c=>{
+    c.fillStyle='#5a1820';c.fillRect(0,0,256,256);
+    for(let y=0;y<256;y+=2){c.fillStyle=y%4?'rgba(0,0,0,.05)':'rgba(255,190,170,.035)';c.fillRect(0,y,256,1);}
+    // 菱形团花：浅一阶的同色织纹，不用金线
+    c.strokeStyle='rgba(150,60,62,.55)';c.lineWidth=5;
+    for(const [x,y] of [[0,0],[256,0],[0,256],[256,256],[128,128]]){
+      c.beginPath();c.moveTo(x,y-70);c.lineTo(x+46,y);c.lineTo(x,y+70);c.lineTo(x-46,y);c.closePath();c.stroke();
+      c.fillStyle='rgba(140,52,56,.5)';
+      for(let i=-3;i<=3;i++){c.save();c.translate(x,y+22);c.rotate(i*.33);c.fillRect(-3,-46,6,34);c.restore();}
+    }
+  });
+  tex.anisotropy=8;
+  const m=new T.MeshStandardMaterial({map:tex,roughness:.62,color:0xffffff,emissiveMap:tex,emissive:0x2a1a18});
+  m.userData={box:true,hall:'trim'};m.vertexColors=true;
+  return m;
+}
+
+// 立柱四面：黑色大理石 + 白色细纹 + 黄铜人字纹，金线画进贴图随 mip 一起过滤，远处不闪
+function columnFace(){
+  let seed=4417;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const W=256,Hh=2048;
+  const brass=(c,y0,y1)=>{const g=c.createLinearGradient(0,y0,0,y1);g.addColorStop(0,'#e6c27c');g.addColorStop(.5,'#a7793d');g.addColorStop(1,'#d9b06a');return g;};
+  const chev=(c,cy,h,n,up,lw)=>{
+    for(let i=0;i<n;i++){
+      const d=i*h/n*.9;c.beginPath();
+      const tipY=up?cy-h+d:cy+h-d, baseY=up?cy+d*.2:cy-d*.2;
+      c.moveTo(20+d*.5,baseY);c.lineTo(W/2,tipY);c.lineTo(W-20-d*.5,baseY);
+      c.strokeStyle=brass(c,tipY,baseY);c.lineWidth=lw;c.stroke();
+    }
+  };
+  const map=canvas(W,Hh,c=>{
+    c.fillStyle='#141113';c.fillRect(0,0,W,Hh);
+    // 白色与灰色石纹
+    for(let j=0;j<46;j++){
+      let x=rand()*W,y=rand()*Hh;const big=j%6===0;
+      c.strokeStyle=big?'rgba(220,214,204,.55)':'rgba(120,112,108,.35)';c.lineWidth=big?1.6:1;
+      c.beginPath();c.moveTo(x,y);
+      for(let k=0;k<26;k++){x+=rand()*20-8;y+=rand()*26+8;c.lineTo(x,y);}
+      c.stroke();
+    }
+    // 两侧双金线
+    c.fillStyle=brass(c,0,Hh);
+    for(const x of [9,25,W-35,W-19])c.fillRect(x,96,10,Hh-300);
+    // 柱头：层叠的向上人字纹
+    chev(c,560,380,5,true,13);
+    // 柱身中段：向下的人字纹
+    chev(c,1080,210,3,false,12);
+    // 横向束带
+    for(const y of [600,1380,1404])c.fillRect(9,y,W-18,y>1390?8:14);
+  });
+  const metal=canvas(W,Hh,c=>{c.drawImage(map.image,0,0);const d=c.getImageData(0,0,W,Hh);
+    for(let i=0;i<d.data.length;i+=4){const v=d.data[i]-d.data[i+2]>40?255:0;d.data[i]=d.data[i+1]=d.data[i+2]=v;}
+    c.putImageData(d,0,0);});
+  metal.colorSpace=T.NoColorSpace;
+  map.anisotropy=metal.anisotropy=8;
+  const m=new T.MeshStandardMaterial({map,metalnessMap:metal,metalness:1,roughness:.3,envMapIntensity:.7,emissiveMap:map,emissive:0x2c2622});
+  m.userData={hall:'trim'};m.vertexColors=true;
+  return m;
+}
+
+// 东墙高窗位改成浮雕墙板：酒红墙布、阶梯金框、顶部放射扇，全部画进贴图
+function relief(){
+  const tex=canvas(512,1024,c=>{
+    c.fillStyle='#55161e';c.fillRect(0,0,512,1024);
+    for(let y=0;y<1024;y+=2){c.fillStyle=y%4?'rgba(0,0,0,.05)':'rgba(255,190,170,.03)';c.fillRect(0,y,512,1);}
+    const g=c.createLinearGradient(0,0,512,1024);
+    g.addColorStop(0,'#86663a');g.addColorStop(.4,'#d6b06c');g.addColorStop(1,'#8c6a3c');
+    c.strokeStyle=g;c.fillStyle=g;
+    // 阶梯形门框轮廓
+    const frame=(k,lw)=>{
+      const x0=60+k,x1=452-k,y0=150+k,y1=1000-k,st=34;
+      c.lineWidth=lw;c.beginPath();
+      c.moveTo(x0,y1);c.lineTo(x0,y0+2*st);c.lineTo(x0+st,y0+2*st);c.lineTo(x0+st,y0+st);c.lineTo(x0+2*st,y0+st);c.lineTo(x0+2*st,y0);
+      c.lineTo(x1-2*st,y0);c.lineTo(x1-2*st,y0+st);c.lineTo(x1-st,y0+st);c.lineTo(x1-st,y0+2*st);c.lineTo(x1,y0+2*st);c.lineTo(x1,y1);c.stroke();
+    };
+    frame(0,10);frame(26,5);
+    // 放射扇
+    c.save();c.translate(256,560);
+    for(let i=-7;i<=7;i++){c.save();c.rotate(i*.17);c.fillRect(-4,-300,8,i%2?190:250);c.restore();}
+    c.beginPath();c.arc(0,-40,46,Math.PI,0);c.fill();
+    c.restore();
+    c.fillStyle='rgba(30,10,10,.55)';c.fillRect(110,620,292,360);
+    c.strokeStyle=g;c.lineWidth=6;c.strokeRect(110,620,292,360);
+    const shade=c.createLinearGradient(0,0,0,1024);
+    shade.addColorStop(0,'rgba(18,8,6,.55)');shade.addColorStop(.25,'rgba(18,8,6,0)');shade.addColorStop(1,'rgba(18,8,6,.25)');
+    c.fillStyle=shade;c.fillRect(0,0,512,1024);
+  });
+  tex.anisotropy=8;
+  const m=new T.MeshStandardMaterial({map:tex,roughness:.6,emissiveMap:tex,emissive:0x3a2a24});
+  m.userData={hall:'trim'};m.vertexColors=true;
+  return m;
+}
+
 export function fittings(M){
   // 有方向的绒毛与深浅斑驳，纹理仅在拍卖厅使用
   const pile=canvas(256,256,c=>{
@@ -221,65 +313,57 @@ export function fittings(M){
   blackStone.emissive.setHex(0xb7aa9e);
   blackStone.roughness=.38;blackStone.envMapIntensity=.46;
   blackStone.map.anisotropy=4;
-  gilding.envMapIntensity=.58;
-  gilding.emissive.setHex(0x261909);
+  gilding.color.setHex(0x9c7a46);gilding.metalness=.82;
+  gilding.envMapIntensity=.5;
+  gilding.emissive.setHex(0x000000);
   for(const mat of [blackStone,gilding,brocade]){
     mat.userData.hall='trim';mat.vertexColors=true;
   }
   // 玻璃棱边与暖白磨砂罩分开，保留灯笼框架的暗部
   const opal=new T.MeshStandardMaterial({color:0xd6ac76,roughness:.38,emissive:0xd6ac78});
-  const plaster=new T.MeshStandardMaterial({color:0xd7cbb4,map:pile,roughness:.94,emissive:0x463b32});
+  const plaster=new T.MeshStandardMaterial({color:0xeee2c8,map:pile,roughness:.94,emissive:0x6e5f4c});
   plaster.userData.box=true;
-  return {painting:harbor(),velvet,gilding,frost,label,brocade,enamel,catalog,blackStone,opal,plaster,panel:wallPanel(false),warmPanel:wallPanel(true)};
+  return {painting:harbor(),velvet,gilding,frost,label,brocade,enamel,catalog,blackStone,opal,plaster,silk:silk(),bronze:new T.MeshStandardMaterial({color:0x4a3826,metalness:.75,roughness:.42,envMapIntensity:.6}),relief:relief(),columnFace:columnFace(),panel:wallPanel(false),warmPanel:wallPanel(true)};
 }
 
 export function salon(g,M,a,b,H){
   // 封闭墙体的上半部，入口与后排保持原净高
-  const {gilding:gold,blackStone:onyx,wood,velvet,frost}=M;
+  const {gilding:gold,blackStone:onyx,wood,velvet,frost,silk,bronze}=M;
   function put(geo,mat,x,y,z,rz=0){
     const m=new T.Mesh(geo,mat);
     m.position.set(x,y,z);m.rotation.z=rz;g.add(m);return m;
   }
   const box=(w,h,d,...args)=>put(new T.BoxGeometry(w,h,d),...args);
   const drum=(r,h,...args)=>put(new T.CylinderGeometry(r,r,h,12),...args);
-  box(a*2,H-3.4,.15,wood,0,(H+3.4)/2,b-.075);
-  box(.12,H-3.4,2*b,wood,-a+.064,(H+3.4)/2,0);
-  box(2*a,.68,.3,wood,0,H-.34,-b+.15);
-  for(let j=-5;j<=4;j++)box(.085,H,.15,gold,j*2+1,H/2,-b+.12);
+  box(a*2,H-3.4,.15,silk,0,(H+3.4)/2,b-.075);
+  box(.12,H-3.4,2*b,silk,-a+.064,(H+3.4)/2,0);
+  box(.15,H-3.4,2*b,silk,a-.075,(H+3.4)/2,0);
+  box(2*a,.68,.3,onyx,0,H-.34,-b+.15);
+  for(let j=-5;j<=4;j++)box(.11,H,.16,bronze,j*2+1,H/2,-b+.12);
   // 西侧深窗、金色窗楣、纵向窗棂
   for(let i=0;i<=7;i++){
     const z=-b+i*4;
-    box(.32,8,.28,wood,-a+.33,4,z);
-    box(.05,7.85,.055,gold,-a+.506,4,z);
+    box(.42,8,.34,onyx,-a+.33,4,z);
+    box(.07,7.85,.07,gold,-a+.56,4,z);
+    // 装饰艺术阶梯窗格：深青铜，够粗，远处不碎
     for(const s of [-1,1])for(let j=0;j<3;j++){
       if((!i&&s<0)||(i===7&&s>0))continue;
-      box(.055,.92,.05,gold,-a+.39,7.52-j*.25,z+s*(.44+j*.22));
-      box(.055,.05,.62,gold,-a+.39,7.1-j*.25,z+s*(.26+j*.22));
+      box(.09,.95,.09,bronze,-a+.4,7.5-j*.3,z+s*(.5+j*.34));
+      box(.09,.09,.62,bronze,-a+.4,7.05-j*.3,z+s*(.32+j*.34));
     }
+    if(i<7)for(const y of [3.2,5.6])box(.08,.08,4,bronze,-a+.4,y,z+2);
+    if(i<7)box(.08,7.3,.08,bronze,-a+.4,4.3,z+2);
   }
-  // 东侧挑台及拱券，室内二层不参与寻路
-  for(const [h,y,m] of [[.42,3.55,wood],[.09,3.34,gold],[.12,3.83,gold],[.022,3.42,gold]])
-    box(2.94,h,2*b,m,a-1.47,y,0);
+  // 东墙：取消挑台，改为黑石壁柱 + 浮雕墙板 + 壁灯
   for(let j=0;j<7;j++){
     const z=-b+2+j*4;
-    box(.25,4.7,3.89,M.dark,a-.33,6.2,z);
-    for(let i=-5;i<=5;i++)box(.19,3.6,.33,velvet,a-.57+.077*Math.cos(i*2),5.87,z+i*.3);
-    for(const s of [-1,1]){
-      box(.52,3.1,.22,onyx,a-2.45,5.17,z+s*1.83);
-      box(.05,3.1,.05,gold,a-2.73,5.17,z+s*1.81);
-    }
-    for(let i=0;i<16;i++){
-      const t=(i+.5)*Math.PI/16;
-      const stone=box(.48,.25,.385,i===7||i===8?gold:onyx,a-2.47,6.68+1.79*Math.sin(t),z+1.79*Math.cos(t));
-      stone.rotation.x=Math.PI/2-t;
-    }
-    box(.12,.09,4,gold,a-2.82,4.79,z);
-    for(let i=0;i<8;i++){
-      const p=z-1.75+i*.5;
-      box(.05,.97,.04,gold,a-2.82,4.32,p);
-      for(const s of [-1,1])box(.04,.51,.025,gold,a-2.82,4.32,p+s*.12).rotation.x=s*.51;
-    }
+    const panel=new T.Mesh(new T.PlaneGeometry(3.3,4.9),M.relief);
+    panel.position.set(a-.16,3.4+2.55,z);panel.rotation.y=-Math.PI/2;g.add(panel);
+    box(.5,H-3.4,.62,onyx,a-.25,(H+3.4)/2,z+2);
+    for(const y of [3.5,H-.85])box(.58,.12,.7,gold,a-.25,y,z+2);
   }
+  box(.36,.16,2*b,gold,a-.2,3.44,0);
+  box(.3,.5,2*b,onyx,a-.15,H-.95,0);
   // 四层凹入式灯槽，使用暗边把发光面隔开
   for(const z of [-8,0,8]){
     box(13.9,.13,7.95,M.plaster,0,H-.075,z);
@@ -292,28 +376,15 @@ export function salon(g,M,a,b,H){
     }
     drum(.64,.12,gold,0,H-.19,z);
     drum(.46,.13,wood,0,H-.29,z);
-    drum(.051,2.1,gold,0,H-1.34,z);
-    for(const [tier,rad] of [1.32,1.04,.74,.43].entries()){
-      const y=H-2.43-tier*.29;
-      drum(rad+.02,.08,gold,0,y,z);
-      drum(rad-.1,.28,M.opal,0,y-.16,z);
-      drum(rad,.039,gold,0,y-.305,z);
-      const n=36-6*tier;
-      for(let j=0;j<n;j++){
-        const t=j*Math.PI*2/n;
-        const crystal=box(rad*5/n,.29+.11*(j%2),.086,j%3?frost:gold,rad*.96*Math.sin(t),y-.19,z+rad*.96*Math.cos(t));
-        crystal.rotation.y=t;
-      }
+    drum(.04,2.3,gold,0,H-1.44,z);
+    // 三层阶梯灯笼：磨砂乳白灯罩 + 黄铜环，不再用细碎水晶片
+    for(const [tier,rad] of [.62,.47,.32].entries()){
+      const y=H-2.75-tier*.34;
+      drum(rad+.04,.06,gold,0,y+.03,z);
+      drum(rad,.3,M.opal,0,y-.15,z);
+      drum(rad+.03,.05,gold,0,y-.32,z);
     }
-    drum(.19,.28,gold,0,H-3.7,z);
-  }
-  // 柱间嵌套的扇形浮雕
-  for(const z of [-11,-3,5,11])for(const s of [-1,1]){
-    const x=s*8;
-    for(const y of [2.78,5.08,7.56])for(let i=-4;i<=4;i++){
-      const t=i*.146;
-      box(.032,.42,.04,gold,x+.27*Math.sin(t),y+.27*Math.cos(t),z+.608,-t);
-    }
+    drum(.12,.3,gold,0,H-3.95,z);
   }
   // 柱间壁灯，利用原有泛光，不额外分配点光
   for(const s of [-1,1])for(const z of [-11,-3,5,11]){

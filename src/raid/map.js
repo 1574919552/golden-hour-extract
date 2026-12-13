@@ -154,7 +154,7 @@ function plan(seed,theme){
           place(cx+s,r.y+j,'velvet');
           if(Math.abs(side-cx)>2) place(cx+s*2,r.y+j,'velvet');
         }
-        for(const j of [3,7,11]) place(side,r.y+j,'antique',s<0?3:1);
+        for(const j of [3,7,11,13]) place(side,r.y+j,'antique',s<0?3:1);
       }
       continue;
     }

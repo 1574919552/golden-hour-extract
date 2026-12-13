@@ -119,7 +119,10 @@ export function buildScene(map, renderer) {
       m4.makeTranslation((x + 0.5) * CELL, 0, (y + 0.5) * CELL); floors.setMatrixAt(k, m4);
       col.setHex(map.floorCol[i]);
       if (kind === 0) col.multiplyScalar(1.15); else if (kind === 1 || (isM && kind === 2)) col.copy(white); else if (isM && kind === 3) col.setHex(0xd8e0e2); else col.lerp(white, 0.3).multiplyScalar(0.85); // 地毯按房间染色；石材瓷砖只轻微染色
-      col.multiplyScalar(0.95 + ((x * 7 + y * 13) % 5) * 0.012); floors.setColorAt(k, col); k++;
+      col.multiplyScalar(0.95 + ((x * 7 + y * 13) % 5) * 0.012);
+      // 拍卖厅：黑白大理石棋盘格
+      const hl = map.rooms[0]; if (!isM && kind === 2 && x >= hl.x && x < hl.x + hl.w && y >= hl.y && y < hl.y + hl.h) col.setScalar((x + y) & 1 ? 0.07 : 1.02);
+      floors.setColorAt(k, col); k++;
     }
     scene.add(floors);
   }
@@ -155,10 +158,11 @@ export function buildScene(map, renderer) {
     window.position.set(x0+.21,(7.98+sill)/2,(y+.5)*CELL);
     window.rotation.y=Math.PI/2;window.scale.y=(7.98-sill)/(WALL_H-.75);
     window.updateMatrix();wins.push(window.matrix);
-    if((y-hall.y)%4===2){
+    if((y-hall.y)%2===1){
+      // 西窗斜射进来的长光束：从窗顶斜落到中轴附近，正对中轴视线
       const shaft=new THREE.Object3D();
-      shaft.position.set(x0+5,3.8,(y+.5)*CELL+1.5);
-      shaft.rotation.set(0,-.28,-.96);shaft.scale.set(1.4,2.9,1);
+      shaft.position.set(x0+6.4,3.5,(y+.5)*CELL);
+      shaft.rotation.set(0,(y%3-1)*.08,1.03);shaft.scale.set(1.45,4.1,1);
       shaft.updateMatrix();beams.push(shaft.matrix);
     }
   }

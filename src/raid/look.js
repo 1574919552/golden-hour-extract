@@ -187,7 +187,7 @@ const PAL = {
     win: [0.55, 0.75, 0.78], win2: [0.9, 0.7, 0.45], acc: [0.15, 1.4, 1.2], sun: [0.0, 0.0, 0.0], rain: 1, lit: 0.32, fog: 1,
   },
   solstice: {
-    top: [0.22, 0.3, 0.5], hor: [1.7, 0.95, 0.48], haze: [0.62, 0.4, 0.27], bld: [0.13, 0.095, 0.1],
+    top: [0.42, 0.36, 0.52], hor: [1.75, 0.92, 0.46], haze: [0.7, 0.42, 0.3], bld: [0.13, 0.095, 0.1],
     win: [1.9, 1.3, 0.62], win2: [1.0, 1.1, 1.3], acc: [2.2, 1.0, 0.4], sun: [6.0, 3.4, 1.4], rain: 0, lit: 0.55, fog: 0.6,
   },
 };
@@ -296,6 +296,12 @@ void main() {
         c += vec3(2.2, 2.4, 2.5) * head + vec3(2.5, 0.2, 0.15) * tail + uAcc * trail;
       } }
   }
+  bool hallWin = uRain < .5 && vW.z < 32.01 && vW.x > 33.99 && vW.x < 56.01 && (vW.z < 4.05 || vW.x < 34.24);
+  if(hallWin){
+    // 拍卖厅窗外近景：几栋带阶梯收分的装饰艺术高楼，暖色受光
+    L = layer(vW, rd, 160.0, 62.0, -30.0, 175.0, 7.0, 0.0017 * uFogK);
+    c = mix(c, L.rgb * vec3(2.3, 1.75, 1.45) + vec3(.1, .06, .04), L.a);
+  }
   L = layer(vW, rd, 90.0, 30.0, -160.0, 15.0, 2.0, 0.004 * uFogK); c = mix(c, L.rgb, L.a);
   if(uRain<.5){
     vec2 p=vec2(dot(rd,vT),rd.y)/max(.15,dot(rd,-vN));
@@ -342,8 +348,11 @@ void main() {
     // 曝光压缩保留落日云层与楼群的区别
     vec2 weather=rd.xz/max(rd.y+.18,.15)*vec2(3.4,6.2);
     float mist=.6*skyNoise(weather)+.28*skyNoise(weather*2.7)+.12*skyNoise(weather*6.1);
-    float cloud=smoothstep(.04,.31,rd.y)*smoothstep(.41,.74,mist)*.225;
-    c=vec3(.87,.75,.66)*max(c+cloud,vec3(.0))/(vec3(1.)+max(c,vec3(0.))*.61);
+    float cloud=smoothstep(.04,.31,rd.y)*smoothstep(.41,.74,mist);
+    c+=vec3(1.,.55,.4)*cloud*.4;
+    // 黄昏调色：地平线橙金、高处偏玫瑰灰，整体压一点曝光，窗子不再一片白
+    c*=mix(vec3(1.08,.86,.66),vec3(.92,.74,.78),smoothstep(.02,.35,rd.y));
+    c=vec3(.95,.76,.6)*max(c,vec3(.0))/(vec3(1.)+max(c,vec3(0.))*.8);
   }
   c += uHaze * 0.04 * pow(clamp(1.0 - abs(dot(rd, vN)), 0.0, 1.0), 3.0);
   gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(8.0)), 1.0);

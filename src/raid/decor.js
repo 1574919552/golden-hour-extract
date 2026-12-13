@@ -449,19 +449,17 @@ function sciMats() {
 }
 export const PROPS = {
   column(g,M){
-    M={...M,brass:M.gilding,onyx:M.blackStone};
-    PROPS.pillar(g,M,'solstice');
-    add(g,B(1.14,5.6,1.14),M.onyx,0,6.2);
-    for(const y of [4.1,7.88,8.05,8.28,8.6]){
-      const w=1.2+Math.max(0,y-7.9);
-      add(g,B(w,.12,w),M.brass,0,y);
-    }
+    // 黑色大理石柱身，金色人字纹画在贴图里；立体部分只留粗的柱础、束带和扇形柱头
+    const H=9;
+    add(g,B(1.14,H,1.14),M.columnFace,0,H/2);
+    for(const [w,h,y,m] of [[1.42,.2,.1,M.blackStone],[1.32,.1,.25,M.gilding],[1.24,.5,.55,M.blackStone],[1.22,.06,.83,M.gilding]])add(g,B(w,h,w),m,0,y);
+    for(const [w,y] of [[1.26,H-1.25],[1.36,H-.7],[1.48,H-.35]])add(g,B(w,.16,w),M.gilding,0,y);
+    add(g,B(1.3,.3,1.3),M.blackStone,0,H-.52);
     for(let i=0;i<4;i++){
       const side=sub(g,0,0,i*Math.PI/2);
-      for(const s of [-1,1]){
-        for(const x of [.46,.53])add(side,B(.027,4.7,.04),M.brass,x*s,5.61,.58);
-        for(const y of [4.7,4.84,7.2,7.34])add(side,B(.74,.055,.04),M.brass,s*.24,y,.58,0,0,s*.86);
-      }
+      // 柱头扇形：5 片粗金片，宽度 7 厘米以上
+      for(let k=-2;k<=2;k++)add(side,B(.07,.62-Math.abs(k)*.1,.06),M.gilding,k*.13,H-1.62+Math.abs(k)*.04,.6,0,0,-k*.32);
+      add(side,B(.36,.08,.07),M.gilding,0,H-1.95,.6);
     }
   },
   velvet(g,M,theme,p){
