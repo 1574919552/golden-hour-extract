@@ -76,6 +76,11 @@ export function gunMats() {
     c.font = 'bold 13px monospace'; c.fillStyle = '#aeb6c2'; c.fillText('UP ▸  |  R ▸', w / 2, 50);
   }, 1);
   opticLabel.wrapS = opticLabel.wrapT = THREE.ClampToEdgeWrapping; opticLabel.repeat.set(1, 1);
+  const serialTex = drawTex(128, 32, (c, w, h) => {
+    c.clearRect(0, 0, w, h); c.font = 'bold 18px monospace'; c.fillStyle = 'rgba(190,200,206,0.75)'; c.textBaseline = 'middle';
+    c.fillText('P9 · GH-0417', 4, h / 2);
+  }, 1);
+  serialTex.wrapS = serialTex.wrapT = THREE.ClampToEdgeWrapping; serialTex.repeat.set(1, 1);
   const S = o => new THREE.MeshStandardMaterial(o);
   const poly = c => S({ color: c, metalness: 0.05, roughness: 0.88, roughnessMap: rStip, normalMap: nStip, normalScale: new V2(0.45, 0.45) });
   MATS = {
@@ -83,6 +88,11 @@ export function gunMats() {
     alum: S({ color: 0x24272c, metalness: 0.78, roughness: 0.66, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.18, 0.18) }),
     alumD: S({ color: 0x2d3036, metalness: 0.76, roughness: 0.44, side: THREE.DoubleSide }),
     poly: poly(0x222428), tan: poly(0x8c7758), odg: poly(0x4b513b),
+    cera: S({ color: 0x33373d, metalness: 0.4, roughness: 0.46, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.2, 0.2) }), // 陶瓷涂层套筒
+    edge: S({ color: 0x4a4f56, metalness: 0.92, roughness: 0.3, roughnessMap: rMetal, normalMap: nFine, normalScale: new V2(0.2, 0.2) }),
+    stip: S({ color: 0x1a1b1e, metalness: 0.05, roughness: 0.95, normalMap: nStip, normalScale: new V2(1.4, 1.4) }),
+    brassD: S({ color: 0x6e5a36, metalness: 0.9, roughness: 0.42 }),
+    serial: S({ map: serialTex, transparent: true, roughness: 0.5, metalness: 0.4 }),
     wood: S({ map: wood, roughness: 0.5, metalness: 0, normalMap: nFine, normalScale: new V2(0.15, 0.15) }),
     rubber: S({ color: 0x161719, roughness: 0.92 }),
     brass: S({ color: 0xc8963e, metalness: 1, roughness: 0.28 }),
@@ -115,6 +125,11 @@ function P(pts, w, b = 0.0025, holes = null, seg = 6) {
 function C(r, len, seg = 16, rf = r) { const g = new THREE.CylinderGeometry(rf, r, len, seg); g.rotateX(-Math.PI / 2); g.translate(0, 0, -len / 2); return g; }
 // 车床旋转体：pts 为 [半径, u]
 function L(pts, seg = 24) { const g = new THREE.LatheGeometry(pts.map(p => new V2(p[0], p[1])), seg); g.rotateX(-Math.PI / 2); return g; }
+// 截面挤出：pts 为 [x, v] 截面点列，沿枪管向前挤出 len（从 u 往前）。注意倒角会让截面整体外扩 b
+function XS(pts, len, b = 0.001) {
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new V2(p[0], p[1]))), { depth: Math.max(0.0005, len - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2 });
+  g.translate(0, 0, -(len - b)); return g;
+}
 const Bx = (w, h, l) => new THREE.BoxGeometry(w, h, l);
 const RB = (w, h, l, r = 0.004) => new RoundedBoxGeometry(w, h, l, 2, Math.min(r, w / 2.05, h / 2.05, l / 2.05));
 const Cap = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
@@ -272,21 +287,61 @@ function pistolLeftHand(lh, M, [u, v], tilt = 0.3) {
 const BUILD = {
   // 手枪：聚合物枪身 + 钢制套筒，三点夜光瞄具
   p9(g, M, parts) {
+    // 套筒：截面挤出（顶部两侧大倒角）+ 前后防滑槽 + 侧面刻线 + 抛壳窗 + 顶部减重窗
     const sl = part(g, 'slide', parts);
-    mk(sl, P([[-0.066, -0.011], [0.124, -0.011], [0.128, -0.004], [0.128, 0.016], [0.122, 0.021], [-0.062, 0.021], [-0.066, 0.017]], 0.025, 0.002), M.steel);
-    for (let i = 0; i < 7; i++) mk(sl, Bx(0.0256, 0.02, 0.0016), M.bore, 0, 0.004, -0.06 + i * 0.0048);
-    mk(sl, Bx(0.011, 0.002, 0.03), M.bore, 0.004, 0.0212, 0.04);
-    mk(sl, Bx(0.004, 0.006, 0.005), M.steel, 0, 0.024, 0.116); mk(sl, new THREE.SphereGeometry(0.0013, 6, 4), M.trit, 0, 0.0255, 0.1132);
-    for (const x of [-0.0065, 0.0065]) { mk(sl, Bx(0.0055, 0.0065, 0.006), M.steel, x, 0.0235, -0.057); mk(sl, new THREE.SphereGeometry(0.0012, 6, 4), M.trit, x, 0.025, -0.0538); }
+    mk(sl, XS([[-0.0113, -0.0098], [0.0113, -0.0098], [0.0113, 0.0105], [0.0074, 0.0193], [-0.0074, 0.0193], [-0.0113, 0.0105]], 0.19, 0.0012), M.cera, 0, 0, -0.064);
+    mk(sl, XS([[-0.011, -0.0097], [0.011, -0.0097], [0.011, 0.0094], [0.0072, 0.0187], [-0.0072, 0.0187], [-0.011, 0.0094]], 0.004, 0.0008), M.edge, 0, 0, 0.124); // 套筒前端倒角面
+    mk(sl, RB(0.0236, 0.026, 0.004, 0.0015), M.edge, 0, 0.004, -0.066);         // 尾板
+    for (const x of [-1, 1]) {
+      for (let i = 0; i < 9; i++) mk(sl, Bx(0.0014, 0.019, 0.0017), M.bore, x * 0.0124, 0.0, -0.058 + i * 0.0042, 0.16);  // 后防滑槽
+      for (let i = 0; i < 5; i++) mk(sl, Bx(0.0014, 0.016, 0.0017), M.bore, x * 0.0124, 0.001, 0.088 + i * 0.0042, -0.16); // 前防滑槽
+      mk(sl, Bx(0.0012, 0.0009, 0.118), M.bore, x * 0.0125, 0.0072, 0.022);       // 侧面刻线
+      mk(sl, Bx(0.0012, 0.0009, 0.03), M.bore, x * 0.0125, -0.006, 0.098);
+      mk(sl, Bx(0.0012, 0.0055, 0.0009), M.bore, x * 0.0125, -0.0033, 0.0835);
+      mk(sl, Bx(0.0005, 0.0008, 0.17), M.edge, x * 0.0104, 0.0158, 0.03, 0, 0, x * 0.62); // 倒角高光线
+    }
+    mk(sl, Bx(0.006, 0.0012, 0.17), M.edge, 0, 0.0208, 0.03);                     // 顶面中脊
+    mk(sl, Bx(0.0026, 0.01, 0.036), M.bore, 0.0121, 0.009, 0.022);                // 抛壳窗（右侧）
+    mk(sl, Bx(0.0095, 0.0014, 0.036), M.bore, 0.0044, 0.0207, 0.022);
+    mk(sl, RB(0.0022, 0.004, 0.016, 0.0008), M.edge, 0.0128, 0.012, -0.012);     // 抽壳钩
+    for (let i = 0; i < 3; i++) mk(sl, Bx(0.0056, 0.0012, 0.0085), M.bore, 0, 0.0209, 0.07 + i * 0.012); // 顶部减重窗
+    // 瞄具：后照门带缺口，前准星，三点夜光
+    mk(sl, RB(0.016, 0.0065, 0.008, 0.0012), M.steel, 0, 0.0235, -0.056);
+    for (const x of [-0.0052, 0.0052]) { mk(sl, Bx(0.0052, 0.0028, 0.008), M.steel, x, 0.0278, -0.056); mk(sl, new THREE.SphereGeometry(0.0011, 6, 4), M.trit, x, 0.0276, -0.0518); }
+    mk(sl, RB(0.0034, 0.0088, 0.0065, 0.001), M.steel, 0, 0.0248, 0.116); mk(sl, new THREE.SphereGeometry(0.0012, 6, 4), M.trit, 0, 0.0274, 0.1128);
+    // 枪管：枪口冠 + 抛壳窗里露出的枪管节套
     mk(g, C(0.0066, 0.006), M.steel, 0, 0.002, 0.123); mk(g, C(0.0045, 0.002), M.bore, 0, 0.002, 0.128);
+    mk(g, L([[0.0067, 0], [0.0067, 0.001], [0.0058, 0.0016], [0.0045, 0.0016]], 18), M.edge, 0, 0.002, 0.1285);
+    mk(g, Bx(0.0098, 0.0075, 0.034), M.brassD, 0, 0.0132, 0.022);
+    // 枪身：防尘盖导轨 + 机框/套筒分模线 + 分解杆 + 空仓挂机杆 + 弹匣释放钮
     mk(g, P([[-0.06, -0.011], [0.12, -0.011], [0.12, -0.026], [0.04, -0.029], [-0.012, -0.03], [-0.06, -0.026]], 0.024, 0.002), M.poly);
-    for (let u = 0.06; u < 0.115; u += 0.012) mk(g, Bx(0.0245, 0.003, 0.004), M.bore, 0, -0.025, u);
+    for (let u = 0.062; u < 0.116; u += 0.011) mk(g, Bx(0.0245, 0.0032, 0.0045), M.bore, 0, -0.0255, u);
+    for (const x of [-1, 1]) {
+      mk(g, Bx(0.0008, 0.0012, 0.18), M.bore, x * 0.0121, -0.0112, 0.03);       // 分模线
+      mk(g, Bx(0.0008, 0.0009, 0.06), M.bore, x * 0.0121, -0.0215, 0.085);      // 枪身侧刻线
+    }
+    mk(g, RB(0.0035, 0.0055, 0.02, 0.0015), M.steel, -0.0132, -0.0135, -0.012);  // 空仓挂机杆
+    mk(g, RB(0.003, 0.0018, 0.008, 0.0008), M.edge, -0.0145, -0.0115, -0.006);
+    mk(g, RB(0.0035, 0.009, 0.011, 0.0015), M.steel, -0.0132, -0.0175, 0.036);   // 分解杆
+    mk(g, RB(0.0038, 0.0065, 0.0065, 0.0015), M.steel, -0.0148, -0.034, -0.016); // 弹匣释放钮
+    pin(g, M, -0.0125, -0.019, 0.012, 0.0022); pin(g, M, 0.0125, -0.019, 0.012, 0.0022);
+    pin(g, M, -0.0135, -0.022, -0.052, 0.0022); pin(g, M, 0.0135, -0.022, -0.052, 0.0022);
+    mk(g, new THREE.PlaneGeometry(0.018, 0.0045), M.serial, 0.0122, -0.0185, 0.062, 0, Math.PI / 2).userData.keep = true; // 激光刻印编号
+    // 握把：主体 + 尾翼 + 两侧颗粒防滑面 + 前后指槽刻线
     mk(g, P([[-0.07, -0.022], [-0.012, -0.026], [-0.034, -0.128], [-0.088, -0.12], [-0.078, -0.06], [-0.074, -0.032], [-0.082, -0.024]], 0.029, 0.005), M.poly);
-    mk(g, RB(0.004, 0.006, 0.022, 0.0015), M.steel, -0.013, -0.013, -0.01);
-    mk(g, RB(0.004, 0.009, 0.012, 0.0015), M.steel, -0.013, -0.017, 0.035);
+    mk(g, P([[-0.066, -0.016], [-0.06, -0.022], [-0.08, -0.026], [-0.088, -0.022], [-0.082, -0.017]], 0.022, 0.003), M.poly); // 尾翼
+    for (const x of [-1, 1]) {
+      mk(g, P([[-0.024, -0.036], [-0.036, -0.112], [-0.08, -0.106], [-0.072, -0.044]], 0.002, 0.0006), M.stip, x * 0.0146, 0, 0);
+      mk(g, P([[-0.0235, -0.034], [-0.0245, -0.034], [-0.0365, -0.114], [-0.0355, -0.114]], 0.0016, 0), M.bore, x * 0.0148, 0, 0);
+    }
+    for (let i = 0; i < 4; i++) mk(g, Bx(0.025, 0.0012, 0.0024), M.bore, 0, -0.06 - i * 0.017, -0.027 - i * 0.0034, -0.2);
     guard(g, M, M.poly, -0.012, 0.036, -0.028, -0.054);
-    const mag = part(g, 'mag', parts); mk(mag, Bx(0.031, 0.009, 0.057), M.poly, 0, -0.128, -0.062, 0.12);
-    return { sightH: 0.0265, eyeU: -0.058, eyeDist: 0.33, muzzleU: 0.13, grip: [-0.045, -0.062], tilt: 0.3, trigV: -0.038, fore: null, hip: [0.1, -0.062, -0.38] };
+    // 弹匣：钢制弹匣体露出一点 + 加长底板
+    const mag = part(g, 'mag', parts);
+    mk(mag, Bx(0.024, 0.006, 0.046), M.steel, 0, -0.1225, -0.058, 0.12);
+    mk(mag, RB(0.031, 0.009, 0.058, 0.003), M.poly, 0, -0.128, -0.062, 0.12);
+    mk(mag, Bx(0.0008, 0.0035, 0.04), M.bore, 0.0157, -0.128, -0.062, 0.12);
+    return { sightH: 0.0285, eyeU: -0.058, eyeDist: 0.33, muzzleU: 0.13, grip: [-0.045, -0.062], tilt: 0.3, trigV: -0.038, fore: null, hip: [0.1, -0.062, -0.38] };
   },
 
   // 冲锋枪：紧凑机匣 + 管式红点
