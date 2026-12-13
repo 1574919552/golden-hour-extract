@@ -32,10 +32,11 @@ export class Viewmodel {
   setTheme(theme) {
     this.scene.environment = getEnv(this.renderer, theme);
     if (theme === 'matrix') {
-      this.scene.environmentIntensity = 1.25;
-      this.hemi.color.setHex(0xc6d8dc); this.hemi.groundColor.setHex(0x141d20); this.hemi.intensity = 0.68;
-      this.keyL.color.setHex(0xdcebf0); this.keyL.intensity = 2.15;
-      this.fillL.color.setHex(0x5a7a84); this.fillL.intensity = 0.55;
+      // 矩阵图环境贴图很暗（为了地面倒影），金属枪身全靠环境反光，所以枪模这里单独提亮，并加一盏青色轮廓光
+      this.scene.environmentIntensity = 2.6;
+      this.hemi.color.setHex(0xc6d8dc); this.hemi.groundColor.setHex(0x1a2629); this.hemi.intensity = 0.9;
+      this.keyL.color.setHex(0xdcebf0); this.keyL.intensity = 2.4;
+      this.fillL.color.setHex(0x4fd8cc); this.fillL.intensity = 1.1;
     } else {
       this.scene.environmentIntensity = 1.05;
       this.hemi.color.setHex(0xffd2a6); this.hemi.groundColor.setHex(0x261e30); this.hemi.intensity = 0.85;
@@ -127,8 +128,8 @@ export class Viewmodel {
       hip[2] * hipK + ads[2] * e + sp.pz.x - 0.015 * spr + 0.02 * rl);
     R.rotation.set(
       sp.rx.x - (pistol ? 0.18 : 0.08) * spr - 0.7 * dr + (pistol ? 0.3 : 0.1) * rl,
-      sp.ry.x + (pistol ? 0.28 : 0.62) * spr + (pistol ? 0 : 0.045) * hipK,             // 腰射时枪口略朝画面中心
-      sp.rz.x + (pistol ? 0.18 : 0.32) * spr + (pistol ? 0.25 : 0.42) * rl + (pistol ? 0 : 0.05) * hipK); // 腰射时枪身微微内倾
+      sp.ry.x + (pistol ? 0.28 : 0.62) * spr + (pistol ? 0.22 : 0.045) * hipK,             // 腰射时枪口略朝画面中心
+      sp.rz.x + (pistol ? 0.18 : 0.32) * spr + (pistol ? 0.25 : 0.42) * rl + (pistol ? 0.08 : 0.05) * hipK); // 腰射时枪身微微内倾（手枪多转一点，露出套筒侧面和双手）
     // 枪机 / 套筒往复（手枪打空后套筒停在后方）
     this.cycT = Math.min(1, this.cycT + dt / 0.07);
     const cyc = Math.sin(Math.PI * this.cycT);

@@ -6,7 +6,7 @@ import { CELL, N, WALL_H } from './map.js';
 // 所有地面 / 墙材质共用的一组 uniform（材质按主题缓存、跨局复用，所以 uniform 也全局共用，每局更新取值）
 export const LU = {
   tRefl: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
-  tAO: { value: null }, uWorld: { value: N * CELL },
+  tAO: { value: null }, uWorld: { value: N * CELL }, uTime: { value: 0 },
 };
 
 // ---------- 平面反射（地面是 y=0 的一整块平面） ----------
@@ -97,6 +97,20 @@ export function wallLook(mat) {
   reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.5); reflectedLight.indirectSpecular *= lkAO;`);
   };
   mat.customProgramCacheKey = () => 'wallLook';
+  return mat;
+}
+
+// ---------- 展柜玻璃：菲涅尔（正看几乎透明，斜看变亮变实），比真折射便宜得多 ----------
+export function glassLook(mat, edge = 0.9) {
+  if (mat.userData.look) return mat; mat.userData.look = true;
+  mat.depthWrite = false;
+  mat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+  float lkF = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+  gl_FragColor.a = mix(gl_FragColor.a, ${edge.toFixed(2)}, lkF);
+  gl_FragColor.rgb += diffuseColor.rgb * lkF * 0.35;`);
+  };
+  mat.customProgramCacheKey = () => 'glassLook';
   return mat;
 }
 
@@ -225,4 +239,22 @@ export function windowMat(theme = 'solstice') {
   WINS.push(m); if (WINS.length > 3) WINS.shift();
   return m;
 }
-export function tickLook(dt) { for (const m of WINS) m.uniforms.uTime.value += dt; }
+export function tickLook(dt) { LU.uTime.value += dt; for (const m of WINS) m.uniforms.uTime.value += dt; }
+
+// ---------- 柔光光束：在光柱贴片上叠缓慢飘动的灰尘噪声；侧对（看成一条线）和贴脸时淡出，避免硬边 ----------
+export function beamLook(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = LU.uTime;
+    sh.vertexShader = 'varying vec3 vBmW; varying float vBmF;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+  vec4 bmW = modelMatrix * instanceMatrix * vec4(position, 1.0); vBmW = bmW.xyz;
+  vec3 bmN = normalize(mat3(modelMatrix * instanceMatrix) * vec3(0.0, 0.0, 1.0));
+  vec3 bmV = cameraPosition - bmW.xyz;
+  vBmF = smoothstep(0.15, 0.55, abs(dot(bmN, normalize(bmV)))) * smoothstep(0.8, 2.6, length(bmV));`);
+    sh.fragmentShader = 'uniform float uTime; varying vec3 vBmW; varying float vBmF;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  vec3 bq = vBmW * 2.2 + vec3(0.0, uTime * 0.12, uTime * 0.05);
+  float bn = sin(bq.x * 1.7 + sin(bq.y * 2.3)) * sin(bq.z * 1.9 + sin(bq.x * 1.3 + uTime * 0.2)) * 0.5 + 0.5;
+  diffuseColor.a *= vBmF * mix(0.55, 1.25, bn);`);
+  };
+  mat.customProgramCacheKey = () => 'beamLook';
+  return mat;
+}

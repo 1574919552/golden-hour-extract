@@ -286,7 +286,7 @@ const BUILD = {
     mk(g, RB(0.004, 0.009, 0.012, 0.0015), M.steel, -0.013, -0.017, 0.035);
     guard(g, M, M.poly, -0.012, 0.036, -0.028, -0.054);
     const mag = part(g, 'mag', parts); mk(mag, Bx(0.031, 0.009, 0.057), M.poly, 0, -0.128, -0.062, 0.12);
-    return { sightH: 0.0265, eyeU: -0.058, eyeDist: 0.33, muzzleU: 0.13, grip: [-0.045, -0.062], tilt: 0.3, trigV: -0.038, fore: null, hip: [0.09, -0.1, -0.34] };
+    return { sightH: 0.0265, eyeU: -0.058, eyeDist: 0.33, muzzleU: 0.13, grip: [-0.045, -0.062], tilt: 0.3, trigV: -0.038, fore: null, hip: [0.1, -0.062, -0.38] };
   },
 
   // 冲锋枪：紧凑机匣 + 管式红点

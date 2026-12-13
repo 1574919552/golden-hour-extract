@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex } from './proctex.js';
 import { floorMats, wallMat, ceilMat, propMats, PROPS, decorate, bakeWorld } from './decor.js';
-import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat } from './look.js';
+import { FloorReflection, floorLook, wallLook, bakeFloorAO, windowMat, beamLook } from './look.js';
 
 // ---------- 环境反射：按主题生成并缓存 PMREM 环境贴图 ----------
 const ENV = {};
@@ -199,7 +199,7 @@ export function buildScene(map, renderer) {
     });
     const bm = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1.75, 3.8),
-      new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.075 : 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      beamLook(new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: isM ? 0.085 : 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })),
       beams.length,
     );
     beams.forEach((m, i) => bm.setMatrixAt(i, m));

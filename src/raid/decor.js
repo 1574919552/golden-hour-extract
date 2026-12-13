@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex, wrapTex } from './proctex.js';
+import { glassLook } from './look.js';
 
 const R = Math.random, V2 = THREE.Vector2;
 const S = o => new THREE.MeshStandardMaterial(o);
@@ -370,7 +371,7 @@ export function propMats() {
     black: S({ color: 0x1d1e21, metalness: 0.6, roughness: 0.45 }), ceramic: S({ color: 0x1a1a1c, roughness: 0.25 }), white: S({ color: 0xf4f1ea, roughness: 0.3 }),
     plant: S({ color: 0x2c5428, roughness: 0.7 }), green: S({ color: 0x3f4a3a, roughness: 0.7 }), red: S({ color: 0x8a2420, roughness: 0.5 }),
     amber: S({ color: 0x8a4a12, roughness: 0.08, emissive: 0x4a2004, emissiveIntensity: 1 }), bottleG: S({ color: 0x1c4a24, roughness: 0.08, emissive: 0x0a2a10 }), bottleC: S({ color: 0xb8c4c4, roughness: 0.05, metalness: 0.3, emissive: 0x2a2a26 }),
-    glass: S({ color: 0xbfe8ff, transparent: true, opacity: 0.25, roughness: 0.05, metalness: 0.5 }),
+    glass: glassLook(S({ color: 0xbfe8ff, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0.3 })),
     shade: glow(2.2, 1.45, 0.8), bulb: glow(3.6, 2.6, 1.6), led: glow(2.1, 1.4, 0.85), cyanLed: glow(0.45, 2.05, 1.95), whiteLed: glow(1.85, 2.15, 2.2), back: glow(1.1, 0.62, 0.32), candle: glow(3, 1.6, 0.6), screen: glow(0.4, 1.4, 2.6),
   };
   return PM;
