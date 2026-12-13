@@ -88,8 +88,16 @@ app.startRaid = () => {
     const target=renderer.getRenderTarget();
     try {
       if(settings.post!==false) renderer.setRenderTarget(post.sceneRT);
-      renderer.compile(raid.scene,raid.camera);
-      renderer.compile(raid.vmx.scene,raid.vmx.cam);
+      // 隐藏的物体（枪口焰、粒子、弹孔、血雾等）默认不参与预编译，第一次开枪会卡几十毫秒：临时全部显示再编译
+      const compileAll=(scene,cam)=>{ const hid=[]; scene.traverse(o=>{ if(!o.visible){ hid.push(o); o.visible=true; } }); try { renderer.compile(scene,cam); } finally { for(const o of hid) o.visible=false; } };
+      const unwarm=raid.warmFxMeshes(); compileAll(raid.scene,raid.camera);
+      // 身上每把枪都先造好并编译，切枪时不再卡顿
+      const cur=raid.curWeapon();
+      for(const k of ['primary','primary2','sidearm']){ const it=raid.lo[k]; if(!it) continue; raid.vmx.set(ITEMS[it.key].weapon,it.mods); compileAll(raid.vmx.scene,raid.vmx.cam); }
+      raid.vmx.set(cur?ITEMS[cur.item.key].weapon:null,cur?cur.item.mods:null);
+      compileAll(raid.vmx.scene,raid.vmx.cam);
+      if(settings.post!==false) post.warm(raid); // 后期各道着色器也先编译一遍
+      unwarm();
     } finally { renderer.setRenderTarget(target); }
     loading.style.opacity = 0; setTimeout(() => loading.classList.add('hidden'), 350);
     document.getElementById('hud').classList.remove('hidden');

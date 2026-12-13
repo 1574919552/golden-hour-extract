@@ -375,6 +375,15 @@ export function buildScene(map, renderer) {
 
   bakeFloorAO(map);
   renderer.shadowMap.needsUpdate = true;
+  // 斜着看的墙面、地面纹理（大理石纹、护墙板金线）缩小时会闪：统一开 8 倍各向异性过滤，并确保有多级纹理
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  scene.traverse(o => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'bumpMap', 'aoMap']) {
+      const t = m[k]; if (!t || t.isRenderTargetTexture || t.isCubeTexture) continue;
+      if (t.anisotropy < aniso) { t.anisotropy = aniso; t.needsUpdate = true; }
+    }
+  });
   return objs;
 }
 

@@ -40,11 +40,62 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+// 边缘抗锯齿（FXAA 思路的自写版）：按感知亮度找边缘方向，沿边缘两头搜到端点，
+// 算出当前像素离边缘端点的位置，在垂直边缘的方向上偏移半个像素以内再采样一次，把台阶抹平。
+// 另加一次 3×3 子像素混合，压住 1 像素宽的细线和高光点在移动时的闪烁。
+const FXAA_FN = `
+uniform vec2 uRcp; uniform float uAA;
+float lumaAt(vec2 uv) { vec3 c = texture2D(tSrc, uv).rgb; return sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114))); }
+vec3 fxaa(vec2 uv) {
+  vec3 rgbM = texture2D(tSrc, uv).rgb;
+  float lM = sqrt(dot(clamp(rgbM, 0.0, 1.0), vec3(0.299, 0.587, 0.114)));
+  float lN = lumaAt(uv + vec2(0.0, uRcp.y)), lS = lumaAt(uv - vec2(0.0, uRcp.y));
+  float lE = lumaAt(uv + vec2(uRcp.x, 0.0)), lW = lumaAt(uv - vec2(uRcp.x, 0.0));
+  float lMax = max(lM, max(max(lN, lS), max(lE, lW))), lMin = min(lM, min(min(lN, lS), min(lE, lW)));
+  float range = lMax - lMin;
+  if (range < max(0.0312, lMax * 0.125)) return rgbM; // 对比度太低，不是边缘
+  float lNE = lumaAt(uv + uRcp), lSW = lumaAt(uv - uRcp);
+  float lNW = lumaAt(uv + vec2(-uRcp.x, uRcp.y)), lSE = lumaAt(uv + vec2(uRcp.x, -uRcp.y));
+  // 子像素混合量：中心和周围平均差得越多（孤立的细线/亮点），混得越多
+  float avg = (2.0 * (lN + lS + lE + lW) + lNE + lSW + lNW + lSE) / 12.0;
+  float sub = clamp(abs(avg - lM) / range, 0.0, 1.0); sub = smoothstep(0.0, 1.0, sub); sub = sub * sub * 0.75;
+  // 边缘方向：水平边还是竖直边
+  float eH = abs(lNW + lNE - 2.0 * lN) + 2.0 * abs(lW + lE - 2.0 * lM) + abs(lSW + lSE - 2.0 * lS);
+  float eV = abs(lNW + lSW - 2.0 * lW) + 2.0 * abs(lN + lS - 2.0 * lM) + abs(lNE + lSE - 2.0 * lE);
+  bool hor = eH >= eV;
+  float l1 = hor ? lS : lW, l2 = hor ? lN : lE;
+  float g1 = abs(l1 - lM), g2 = abs(l2 - lM);
+  float stp = hor ? uRcp.y : uRcp.x;
+  float lLocal; float grad;
+  if (g1 >= g2) { stp = -stp; lLocal = 0.5 * (l1 + lM); grad = g1; } else { lLocal = 0.5 * (l2 + lM); grad = g2; }
+  vec2 cur = uv; if (hor) cur.y += stp * 0.5; else cur.x += stp * 0.5;
+  vec2 off = hor ? vec2(uRcp.x, 0.0) : vec2(0.0, uRcp.y);
+  vec2 p1 = cur - off, p2 = cur + off;
+  float e1 = lumaAt(p1) - lLocal, e2 = lumaAt(p2) - lLocal;
+  bool d1 = abs(e1) >= grad * 0.25, d2 = abs(e2) >= grad * 0.25;
+  // 沿边缘两头最多各走 10 步，步长逐渐加大
+  for (int i = 0; i < 10; i++) {
+    if (d1 && d2) break;
+    float q = i < 3 ? 1.0 : (i < 6 ? 2.0 : 4.0);
+    if (!d1) { p1 -= off * q; e1 = lumaAt(p1) - lLocal; d1 = abs(e1) >= grad * 0.25; }
+    if (!d2) { p2 += off * q; e2 = lumaAt(p2) - lLocal; d2 = abs(e2) >= grad * 0.25; }
+  }
+  float dist1 = hor ? uv.x - p1.x : uv.y - p1.y, dist2 = hor ? p2.x - uv.x : p2.y - uv.y;
+  bool near1 = dist1 < dist2; float dMin = min(dist1, dist2), span = dist1 + dist2;
+  bool mSmaller = lM < lLocal;
+  bool ok = ((near1 ? e1 : e2) < 0.0) != mSmaller;
+  float edgeOff = ok ? 0.5 - dMin / span : 0.0;
+  float o = max(edgeOff, sub);
+  vec2 fuv = uv; if (hor) fuv.y += o * stp; else fuv.x += o * stp;
+  return texture2D(tSrc, fuv).rgb;
+}`;
+
 const FINAL_FS = `
 uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 ${SAFE_FN}
+${FXAA_FN}
 void main() {
-  vec4 c = vec4(safeRGB(texture2D(tSrc, vUv).rgb), 1.0);
+  vec4 c = vec4(safeRGB(uAA > 0.5 ? fxaa(vUv) : texture2D(tSrc, vUv).rgb), 1.0);
   if (uBloom > 0.0) c.rgb += safeRGB(texture2D(tBloom, vUv).rgb) * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -107,6 +158,7 @@ export class Post {
       uBloom: { value: LOOK.bloom }, uWarm: { value: LOOK.warm }, uVig: { value: LOOK.vignette },
       uSh: { value: new THREE.Vector3(0.92, 0.98, 1.06) }, uBlack: { value: 0.01 }, uLift: { value: new THREE.Vector3() },
       uHi: { value: new THREE.Vector3(1.08, 1.0, 0.86) },
+      uRcp: { value: new THREE.Vector2(1 / w, 1 / h) }, uAA: { value: 1 },
     });
     this.quad = new FullScreenQuad(this.finalMat);
   }
@@ -125,10 +177,11 @@ export class Post {
   }
 
   setQuality(q) {
-    const wantSamples = q.ssao ? 0 : q.samples;
+    const wantSamples = q.samples; // 多重采样的深度会在切换渲染目标时解析成普通深度纹理，环境光遮蔽照样能读
     if (this.sceneRT.samples !== wantSamples) { this.sceneRT.samples = wantSamples; this.sceneRT.dispose(); }
     this.bloomOn = q.bloom; this.aoOn = !!q.ssao;
     this.finalMat.uniforms.uBloom.value = q.bloom ? LOOK.bloom : 0;
+    this.finalMat.uniforms.uAA.value = q.aa === false ? 0 : 1;
   }
 
   setSize(w, h) {
@@ -139,7 +192,11 @@ export class Post {
     this.bloomA.setSize(bw, bh);
     this.bloomB.setSize(bw, bh);
     this.brightMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
+    this.finalMat.uniforms.uRcp.value.set(1 / rw, 1 / rh);
   }
+
+  // 开局在加载遮罩下完整画一帧：倒影、泛光、合成各道着色器和渲染目标都在这时建好，进局第一帧不再卡
+  warm(raid) { this.render(raid, true); }
 
   render(raid, on = true) {
     const r = this.r;

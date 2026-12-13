@@ -239,7 +239,9 @@ vec4 layer(vec3 ro, vec3 rd, float D, float W, float hmin, float hmax, float sd,
   // 楼顶航空灯 / 冠顶灯带
   float crown = smoothstep(0.9, 0.0, abs(p.y - top + 1.2)) * step(0.5, h1(id * 9.7 + sd));
   c += uAcc * crown * 0.8;
-  float cov = step(gap, fu) * step(p.y, top);
+  // 楼的轮廓用屏幕导数做半像素宽的柔边（原来是硬 step，远处楼顶和楼缝走动时一闪一闪）
+  float fwU = max(fwidth(fu), 1e-5), fwY = max(fwidth(p.y), 1e-5);
+  float cov = clamp((fu - gap) / fwU + 0.5, 0.0, 1.0) * clamp((top - p.y) / fwY + 0.5, 0.0, 1.0);
   if(uRain<.5) cov*=smoothstep(.12,.28,abs(dot(rd,vT)+.32));
   c = mix(c, uHaze, 1.0 - exp(-t * fogK));
   return vec4(c, cov);
@@ -265,7 +267,8 @@ void main() {
   }
   vec3 c = sky(rd);
   if(uRain<.5){
-    float wave=sin(rd.y*740.+sin(dot(rd,vT)*62.)+uTime*.68);
+    float wa=rd.y*740.+sin(dot(rd,vT)*62.);
+    float wave=sin(wa+uTime*.68)*clamp(1.4-fwidth(wa)*0.6,0.,1.); // 海面波纹：离远了一个像素里有好几道波时淡掉，避免闪
     c=mix(c,vec3(.69,.31,.14)+vec3(1.,.53,.22)*(.46+.13*wave),1.-smoothstep(-.075,-.04,rd.y));
   }
   vec4 L;

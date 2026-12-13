@@ -493,9 +493,19 @@ export class Raid {
   }
 
   // ---------- 特效 ----------
+  // 开局预编译用：把弹孔、弹壳、曳光这些「开枪后才出现」的材质各放一个到场景里，编译完再拿走
+  warmFxMeshes() {
+    const ms = [new THREE.Mesh(this.decals.geo, this.decals.mat), new THREE.Mesh(this.shells.geo['9mm'], this.shells.brass), new THREE.Mesh(this.shells.geo['12g'], this.shells.hull),
+      new THREE.Mesh(this.tracerGeo(), this.tracerKeep = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }))];
+    const p = this.camera.position; for (const m of ms) { m.position.set(p.x, p.y, p.z - 2); this.scene.add(m); }
+    // 曳光材质留一份不释放：three 在同类材质全部释放时会删掉着色器程序，下一发又要重新编译（每次停火后第一枪卡顿）
+    return () => { for (const m of ms) this.scene.remove(m); };
+  }
+  tracerGeo() { return this._trGeo || (this._trGeo = new THREE.BoxGeometry(0.018, 0.018, 1)); } // 共用一份几何体，长度用缩放
   tracer(a, b, color) {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.5) return;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, Math.min(len, 6)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const m = new THREE.Mesh(this.tracerGeo(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.scale.z = Math.min(len, 6);
     m.position.copy(a).addScaledVector(d, 0.5 * Math.min(1, 6 / len) + (len > 6 ? (len - 6) / len * 0.5 : 0)); m.lookAt(b);
     m.position.copy(a.clone().lerp(b, 0.55));
     this.scene.add(m); this.effects.push({ m, life: 0.06, t: 0.06 });
@@ -537,7 +547,7 @@ export class Raid {
       const f = this.effects[i]; f.t -= dt;
       if (f.grow) f.m.scale.setScalar(1 + (1 - f.t / f.life) * 2);
       if (f.m.material.transparent) f.m.material.opacity = Math.max(0, f.t / f.life);
-      if (f.t <= 0) { this.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); this.effects.splice(i, 1); }
+      if (f.t <= 0) { this.scene.remove(f.m); if (f.m.geometry !== this._trGeo) f.m.geometry.dispose(); f.m.material.dispose(); this.effects.splice(i, 1); }
     }
     for (const c of this.containers) if (c.marker) c.marker.rotation.y += dt * 2;
     const h = this.app.renderer.domElement.height;
@@ -573,6 +583,7 @@ export class Raid {
   dispose() {
     for(const enemy of this.enemies)enemy.m.skel.dispose();
     this.soldierGeometry.clear();
+    this._trGeo?.dispose(); this.tracerKeep?.dispose();
     this.objs.refl.dispose(); this.vmx.dispose(); this.puffs.dispose(); this.glow.dispose(); this.decals.dispose(); this.shells.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
   }

@@ -47,17 +47,27 @@ export class Viewmodel {
   }
 
   // 换枪（key 为 null 表示空手）
+  // 造好的枪按「枪 + 配件」缓存：切枪时直接换上，不再每次重建几何体（原来切一次枪要卡 10～20 ms，首次还要再卡近百毫秒）
   set(key, mods = null) {
-    if (this.gun) { this.root.remove(this.gun.group); disposeGun(this.gun.group); this.gun = null; }
-    if (this.flash) { this.root.remove(this.flash, this.light); this.flash.geometry.dispose(); this.flash.material.dispose(); this.flash = null; }
+    if (this.gun) { this.root.remove(this.gun.group, this.flash, this.light); this.gun = null; this.flash = null; }
     this.key = key; this.W = key ? WEAPONS[key] : null;
     if (!key) return;
-    const g = buildGun(key, mods,this.theme); this.gun = g; this.meta = g.meta; this.root.add(g.group);
-    this.rest = {}; for (const [k, p] of Object.entries(g.parts)) this.rest[k] = p.position.clone();
-    const mz = -g.meta.muzzleU - 0.03;
-    this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd38a })); this.flash.position.set(0, 0, mz); this.flash.visible = false;
-    this.light = new THREE.DirectionalLight(0xffb060, 0); this.light.position.set(0, 0.02, mz);
-    this.root.add(this.flash, this.light);
+    if (!this.cache) this.cache = new Map();
+    const sig = key + '|' + Object.entries(mods || {}).filter(([, m]) => m).map(([k, m]) => k + ':' + m.key).sort().join(',');
+    let c = this.cache.get(sig);
+    if (!c) {
+      const g = buildGun(key, mods, this.theme);
+      const rest = {}; for (const [k, p] of Object.entries(g.parts)) rest[k] = p.position.clone();
+      const mz = -g.meta.muzzleU - 0.03;
+      const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd38a })); flash.position.set(0, 0, mz); flash.visible = false;
+      const light = new THREE.DirectionalLight(0xffb060, 0); light.position.set(0, 0.02, mz);
+      c = { g, rest, flash, light }; this.cache.set(sig, c);
+    }
+    const g = c.g; this.gun = g; this.meta = g.meta; this.rest = c.rest; this.flash = c.flash; this.light = c.light;
+    for (const [k, p] of Object.entries(g.parts)) { p.position.copy(c.rest[k]); p.visible = true; }
+    if (g.parts.lens && this.lensGlass && g.parts.lens.children[0].material === this.lensMat) g.parts.lens.children[0].material = this.lensGlass;
+    this.flash.visible = false; this.light.intensity = 0;
+    this.root.add(g.group, this.flash, this.light);
     this.drawT = 0; this.cycT = 1; this.pumpT = 1;
     // 画中画瞄准镜：后镜片换成实时渲染的镜内画面
     this.lens = null;
@@ -192,6 +202,8 @@ export class Viewmodel {
 
   dispose() {
     this.set(null);
+    if (this.cache) for (const c of this.cache.values()) { disposeGun(c.g.group); c.flash.geometry.dispose(); c.flash.material.dispose(); }
+    this.cache = null;
     if (this.rt) { this.rt.dispose(); this.lensMat.dispose(); this.retScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
   }
 }
