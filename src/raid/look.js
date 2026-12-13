@@ -1,6 +1,7 @@
 // 画面质感：地面平面反射、开局烘焙的接触阴影（AO）、墙脚暗角、窗外多层视差城市 + 雨窗
 // 全部是代码生成；反射每帧把场景镜像再画一遍（中档半分辨率，高档全分辨率，低档关闭）
 import * as THREE from 'three';
+import { westLight } from './auction.js';
 import { CELL, N, WALL_H } from './map.js';
 
 const DUMMY_TEX = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
@@ -167,10 +168,8 @@ export function bakeFloorAO(map) {
     const light=x.getImageData(hall.x*px,hall.y*px,w,h);
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){
       const u=i/s,v=j/s,idx=4*(i+j*w);
-      const lane=Math.abs((v-u*.31+8)%8-4);
-      const sun=Math.min(1,Math.max(0,2.4-lane))*Math.max(0,1-u/23);
-      const base=.62+.17*Math.min(1,(w-i)/12);
-      light.data[idx]*=base+.43*sun;
+      const base=.49+.21*Math.min(1,(w-i)/12);
+      light.data[idx]*=base+.71*westLight(u,v);
     }
     x.putImageData(light,hall.x*px,hall.y*px);
   }

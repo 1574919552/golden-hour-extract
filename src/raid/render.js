@@ -180,7 +180,8 @@ export function buildScene(map, renderer) {
       mullions.push(mp.matrix);
       // 窗前一束光 + 斜射光柱（InstancedMesh 一次绘制）
       if ((x * 3 + y) % 5 === 0) { anchors.push({ x: (x + 0.5 + dx * 1.2) * CELL, y: 2.2, z: (y + 0.5 + dy * 1.2) * CELL, c: isM ? 0xa4c6ca : 0xffa85c, i: isM ? 2.3 : 3.8, d: isM ? 15 : 10, k: isM ? 1.35 : 1.2 }); }
-      if ((x + y) % 2 === 0) {
+      const behindCurtain=!isM&&y===hall.y-1&&dy===1&&x>=hall.x&&x<hall.x+hall.w&&Math.abs(x+.5-hall.cx)>2;
+      if (!behindCurtain&&(x + y) % 2 === 0) {
         const b = new THREE.Object3D();
         b.position.set((x + 0.5 + dx * 1.45) * CELL, 1.55, (y + 0.5 + dy * 1.45) * CELL);
         b.rotation.set(0, ry, 0);
@@ -250,12 +251,12 @@ export function buildScene(map, renderer) {
 
   if(!isM){
     // 在大厅内平滑过渡到暖雾，离开后恢复楼层原有的雾距
-    const base=scene.fog.color.clone(),sunlit=new THREE.Color(0xb78a60);
+    const base=scene.fog.color.clone(),sunlit=new THREE.Color(0x997356);
     scene.onBeforeRender=(_renderer,_scene,camera)=>{
       const p=camera.position;
       const weight=THREE.MathUtils.smoothstep(Math.min(p.x-x0,x1-p.x,p.z-z0,z1-p.z),0,3);
       scene.fog.color.copy(base).lerp(sunlit,weight);
-      scene.fog.near=18-15*weight;scene.fog.far=74-10*weight;
+      scene.fog.near=18-10*weight;scene.fog.far=74-4*weight;
     };
   }
   // ---------- 天花板灯 ----------

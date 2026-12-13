@@ -1,6 +1,6 @@
 // 场景美术：程序化纹理（人字拼木地板、大理石、地毯、瓷砖、墙纸护墙板、藻井天花）、窗外 3D 城市、灯具、家具。
 // 全部用代码画，没有图片或模型文件。
-import { salon, fittings, aisle } from './auction.js';
+import { salon, fittings, aisle, panelBay, bakeSalonLight } from './auction.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -427,7 +427,7 @@ export function bakeWorld(root, scene, cast = false) {
     if (!g.attributes.uv) boxUV(g);
     if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(g); olds.push(o.geometry);
   });
-  for (const [m, gs] of by) { const g = mergeGeometries(gs); if(m.userData.box)boxUV(g); gs.forEach(x => x.dispose()); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = cast; scene.add(mesh); }
+  for (const [m, gs] of by) { const g = mergeGeometries(gs); if(m.userData.box)boxUV(g); if(m.userData.hall)bakeSalonLight(g,m); gs.forEach(x => x.dispose()); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = cast; scene.add(mesh); }
   olds.forEach(g => g.dispose());
   for (const o of dyns) { o.matrixWorld.decompose(o.position, o.quaternion, o.scale); scene.add(o); }
 }
@@ -449,6 +449,7 @@ function sciMats() {
 }
 export const PROPS = {
   column(g,M){
+    M={...M,brass:M.gilding,onyx:M.blackStone};
     PROPS.pillar(g,M,'solstice');
     add(g,B(1.14,5.6,1.14),M.onyx,0,6.2);
     for(const y of [4.1,7.88,8.05,8.28,8.6]){
@@ -478,7 +479,9 @@ export const PROPS = {
         add(seat,B(.041,.045,.045),M.gilding,s*.204,.031,t*.203);
       }
       add(seat,B(.54,.043,.5),M.wood,0,.392);
-      for(const t of [-1,1])add(seat,B(.012,.43,.02),M.gilding,t*.247,.702,.33,0,0,-t*.06);
+      // 包边沿椅背倾斜，不悬在背面
+      for(const t of [-1,1])add(seat,B(.021,.53,.031),M.wood,t*.253,.727,.316,.093,0,-t*.06);
+      for(const t of [-1,0,1])add(seat,Cy(.009,.014,6),M.gilding,t*.13,.946,.348,Math.PI/2);
       if((p.x+p.y)%5===0&&x===0){
         add(seat,B(.2,.013,.26),M.cream,0,.53,0,0,.36);
         add(seat,new THREE.PlaneGeometry(.17,.085),M.label,0,.54,0,-Math.PI/2,0,.36);
@@ -489,6 +492,7 @@ export const PROPS = {
     add(g,B(1.999,.22,1.98),M.wood,0,.11);
   },
   rostrum(g,M){
+    M={...M,onyx:M.blackStone};
     for(const [w,h,d,mat] of [[1.98,.16,1.94,M.onyx],[1.84,.32,1.62,M.wood],[1.65,.47,1.31,M.onyx]]){
       add(g,B(w,h,d),mat,0,h/2);
       add(g,B(w,.018,d+.012),M.gilding,0,h-.024);
@@ -504,7 +508,7 @@ export const PROPS = {
     add(g,Cy(.047,.14,10),M.gilding,-.44,1.945,-.06,Math.PI/2);
   },
   antique(g,M,theme,p){
-    add(g,B(1.25,.78,.72),M.onyx,0,.39);
+    add(g,B(1.25,.78,.72),M.blackStone,0,.39);
     const lot=(p.x+p.y)%3,plate=new THREE.PlaneGeometry(.41,.102);
     const uv=plate.attributes.uv;
     for(let i=0;i<uv.count;i++)uv.setY(i,(2-lot+uv.getY(i))/3);
@@ -525,7 +529,7 @@ export const PROPS = {
     }else{
       add(g,B(.52,.64,.035),M.cream,0,1.17,0,-.41);
       for(const s of [-1,1])add(g,Cy(.042,.68,10),M.wood,0,1.17+s*.296,-s*.13,0,0,Math.PI/2);
-      add(g,new THREE.PlaneGeometry(.45,.225),M.label,0,1.19,.024,-.41);
+      add(g,new THREE.PlaneGeometry(.46,.571),M.painting,0,1.18,.024,-.41);
     }
   },
   barrier(g,M){
@@ -840,6 +844,13 @@ export function decorate(scene, map, wallCells, isFloor) {
       add(trim,B(CELL,.014,.025),M.cyanLed,0,.12,.02);continue;
     }
     if(!isM&&dx===1&&x===map.rooms[0].x-1&&y>=map.rooms[0].y&&y<map.rooms[0].y+map.rooms[0].h)continue;
+    if(!isM&&!ext){
+      const hall=map.rooms[0],u=x+dx-hall.x,v=y+dy-hall.y;
+      if(u>=0&&u<hall.w&&v>=0&&v<hall.h){
+        panelBay(sub(root,px,pz,ry),M,(x*7+y*3)%4===0);
+        continue;
+      }
+    }
     if (isM && (x * 3 + y * 5) % 3 === 0) {
       const s = sub(root, px, pz, ry), ox = CELL / 2 - 0.02;
       add(s, B(0.14, WALL_H - 0.1, ext ? 0.1 : 0.05), M.darkMetal, ox, WALL_H / 2, ext ? 0.04 : 0.02);
