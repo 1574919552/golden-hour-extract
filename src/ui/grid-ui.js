@@ -75,7 +75,7 @@ function bindItem(el, item, src) {
   el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); hideTip(); openMenu(e.clientX, e.clientY, menuProvider(item, src)); });
   el.addEventListener('pointerenter', e => showTip(item, el));
   el.addEventListener('pointerleave', hideTip);
-  el.addEventListener('dblclick', () => { const m = menuProvider(item, src); if (m[0]) { m[0].fn(); } });
+  el.addEventListener('dblclick', () => { hideTip(); const m = menuProvider(item, src); if (m[0]) { m[0].fn(); refresh(); } }); // 双击 = 菜单第一项（仓库里是「装备」或「放进背包」），做完要刷新界面
 }
 
 addEventListener('pointermove', e => {
