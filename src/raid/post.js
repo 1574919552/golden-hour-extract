@@ -41,10 +41,11 @@ void main() {
 }`;
 
 const FINAL_FS = `
-uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
+uniform sampler2D tSrc, tBloom, tAO; uniform float uBloom, uWarm, uVig, uBlack, uAoStr; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 ${SAFE_FN}
 void main() {
   vec4 c = vec4(safeRGB(texture2D(tSrc, vUv).rgb), 1.0);
+  if (uAoStr > 0.0) c.rgb *= mix(1.0, texture2D(tAO, vUv).r, uAoStr);
   if (uBloom > 0.0) c.rgb += safeRGB(texture2D(tBloom, vUv).rgb) * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -57,7 +58,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-// 屏幕空间环境光遮蔽（高档）：半分辨率、只读深度、法线由深度求导；结果在画枪之前乘到世界画面上
+// 屏幕空间环境光遮蔽（高档）：半分辨率、只读深度、法线由深度求导；在 FINAL_FS 中直接乘到画面上，避免回写 sceneRT 触发深度附件冲突
 const AO_FS = `
 uniform sampler2D tDepth; uniform mat4 uPInv; uniform vec2 uRes; uniform float uRad, uPx; varying vec2 vUv;
 vec3 vp(vec2 uv) { vec4 v = uPInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / (abs(v.w) < 1e-5 ? 1e-5 : v.w); }
@@ -68,19 +69,13 @@ void main() {
   if (dot(cr, cr) < 1e-14 || -P.z < 0.05 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
   vec3 N = cr * inversesqrt(dot(cr, cr));
   float rp = clamp(uRad * uPx / -P.z, 3.0, 80.0), a0 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, ao = 0.0;
-  for (int i = 0; i < 10; i++) {
-    float f = (float(i) + 0.5) / 10.0, a = a0 + float(i) * 2.39996;
+  for (int i = 0; i < 6; i++) {
+    float f = (float(i) + 0.5) / 6.0, a = a0 + float(i) * 2.39996;
     vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = max(length(v), 1e-4);
     ao += max(dot(N, v / l) - 0.12, 0.0) * smoothstep(uRad * 2.2, uRad * 0.6, l);
   }
-  float o = clamp(1.0 - ao * 0.2, 0.0, 1.0);
+  float o = clamp(1.0 - ao * 0.32, 0.0, 1.0);
   gl_FragColor = vec4(vec3((o >= 0.0 && o <= 1.0) ? o : 1.0), 1.0);
-}`;
-const AOMUL_FS = `
-uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
-void main() {
-  float a = (texture2D(tAO, vUv + vec2(-uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(-uT.x, uT.y)).r + texture2D(tAO, vUv + uT).r) * 0.25;
-  gl_FragColor = vec4(vec3(mix(1.0, a, uStr)), 1.0);
 }`;
 
 const mkMat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader, uniforms, depthTest: false, depthWrite: false });
@@ -96,15 +91,13 @@ export class Post {
     this.aoRT = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
     this.aoOn = false;
     this.aoMat = mkMat(AO_FS, { tDepth: { value: this.sceneRT.depthTexture }, uPInv: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(w, h) }, uRad: { value: 0.55 }, uPx: { value: 1 } });
-    this.aoMul = mkMat(AOMUL_FS, { tAO: { value: this.aoRT.texture }, uT: { value: new THREE.Vector2(1 / w, 1 / h) }, uStr: { value: 0.85 } });
-    Object.assign(this.aoMul, { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor });
     this.bloomA = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.UnsignedByteType, depthBuffer: false });
     this.bloomB = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.UnsignedByteType, depthBuffer: false });
     this.brightMat = mkMat(BRIGHT_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2(1 / w, 1 / h) }, uThresh: { value: LOOK.threshold } });
     this.blurMat = mkMat(BLUR_FS, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.finalMat = mkMat(FINAL_FS, {
-      tSrc: { value: null }, tBloom: { value: null },
-      uBloom: { value: LOOK.bloom }, uWarm: { value: LOOK.warm }, uVig: { value: LOOK.vignette },
+      tSrc: { value: null }, tBloom: { value: null }, tAO: { value: this.aoRT.texture },
+      uBloom: { value: LOOK.bloom }, uWarm: { value: LOOK.warm }, uVig: { value: LOOK.vignette }, uAoStr: { value: 0.0 },
       uSh: { value: new THREE.Vector3(0.92, 0.98, 1.06) }, uBlack: { value: 0.01 }, uLift: { value: new THREE.Vector3() },
       uHi: { value: new THREE.Vector3(1.08, 1.0, 0.86) },
     });
@@ -129,13 +122,14 @@ export class Post {
     if (this.sceneRT.samples !== wantSamples) { this.sceneRT.samples = wantSamples; this.sceneRT.dispose(); }
     this.bloomOn = q.bloom; this.aoOn = !!q.ssao;
     this.finalMat.uniforms.uBloom.value = q.bloom ? LOOK.bloom : 0;
+    this.finalMat.uniforms.uAoStr.value = q.ssao ? 0.65 : 0.0;
   }
 
   setSize(w, h) {
     const pr = this.r.getPixelRatio(), rw = Math.max(1, (w * pr) | 0), rh = Math.max(1, (h * pr) | 0);
     const bw = Math.max(1, (rw * 0.25) | 0), bh = Math.max(1, (rh * 0.25) | 0);
     this.sceneRT.setSize(rw, rh); this.aoRT.setSize(Math.max(1, rw >> 1), Math.max(1, rh >> 1));
-    this.aoMat.uniforms.uRes.value.set(rw, rh); this.aoMul.uniforms.uT.value.set(1 / rw, 1 / rh);
+    this.aoMat.uniforms.uRes.value.set(rw, rh);
     this.bloomA.setSize(bw, bh);
     this.bloomB.setSize(bw, bh);
     this.brightMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
@@ -156,7 +150,6 @@ export class Post {
       const c = raid.camera, u = this.aoMat.uniforms;
       u.uPInv.value.copy(c.projectionMatrixInverse); u.uPx.value = c.projectionMatrix.elements[5] * 0.5 * this.sceneRT.height;
       this.quad.material = this.aoMat; r.setRenderTarget(this.aoRT); this.quad.render(r);
-      this.quad.material = this.aoMul; r.setRenderTarget(this.sceneRT); const ac = r.autoClear; r.autoClear = false; this.quad.render(r); r.autoClear = ac;
     }
     if (raid.vm && !raid.player.dead) raid.vmx.render(r, raid.scene, raid.camera, raid.baseFov, this.sceneRT);
 

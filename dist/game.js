@@ -36708,9 +36708,9 @@ void main() {
 
   // src/quality.js
   var QUALITY = {
-    high: { name: "\u9AD8", lights: 6, samples: 2, bloom: true, scale: 1, maxDpr: 1.5, refl: 1, ssao: true },
-    mid: { name: "\u4E2D", lights: 3, samples: 0, bloom: true, scale: 1, maxDpr: 1, refl: 0.5, ssao: false },
-    low: { name: "\u4F4E", lights: 2, samples: 0, bloom: false, scale: 0.8, maxDpr: 1, refl: 0, ssao: false }
+    high: { name: "\u9AD8", lights: 4, samples: 0, bloom: true, scale: 1, maxDpr: 1.2, refl: 0.45, ssao: true },
+    mid: { name: "\u4E2D", lights: 3, samples: 0, bloom: true, scale: 1, maxDpr: 1, refl: 0.35, ssao: false },
+    low: { name: "\u4F4E", lights: 2, samples: 0, bloom: false, scale: 0.85, maxDpr: 1, refl: 0, ssao: false }
   };
   var QORDER = ["low", "mid", "high"];
   var qOf = (settings2) => QUALITY[settings2.quality] || QUALITY.mid;
@@ -40471,10 +40471,11 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
   var FINAL_FS = `
-uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
+uniform sampler2D tSrc, tBloom, tAO; uniform float uBloom, uWarm, uVig, uBlack, uAoStr; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
 ${SAFE_FN}
 void main() {
   vec4 c = vec4(safeRGB(texture2D(tSrc, vUv).rgb), 1.0);
+  if (uAoStr > 0.0) c.rgb *= mix(1.0, texture2D(tAO, vUv).r, uAoStr);
   if (uBloom > 0.0) c.rgb += safeRGB(texture2D(tBloom, vUv).rgb) * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
@@ -40496,19 +40497,13 @@ void main() {
   if (dot(cr, cr) < 1e-14 || -P.z < 0.05 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
   vec3 N = cr * inversesqrt(dot(cr, cr));
   float rp = clamp(uRad * uPx / -P.z, 3.0, 80.0), a0 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, ao = 0.0;
-  for (int i = 0; i < 10; i++) {
-    float f = (float(i) + 0.5) / 10.0, a = a0 + float(i) * 2.39996;
+  for (int i = 0; i < 6; i++) {
+    float f = (float(i) + 0.5) / 6.0, a = a0 + float(i) * 2.39996;
     vec3 v = vp(vUv + vec2(cos(a), sin(a)) * rp * sqrt(f) / uRes) - P; float l = max(length(v), 1e-4);
     ao += max(dot(N, v / l) - 0.12, 0.0) * smoothstep(uRad * 2.2, uRad * 0.6, l);
   }
-  float o = clamp(1.0 - ao * 0.2, 0.0, 1.0);
+  float o = clamp(1.0 - ao * 0.32, 0.0, 1.0);
   gl_FragColor = vec4(vec3((o >= 0.0 && o <= 1.0) ? o : 1.0), 1.0);
-}`;
-  var AOMUL_FS = `
-uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
-void main() {
-  float a = (texture2D(tAO, vUv + vec2(-uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(uT.x, -uT.y)).r + texture2D(tAO, vUv + vec2(-uT.x, uT.y)).r + texture2D(tAO, vUv + uT).r) * 0.25;
-  gl_FragColor = vec4(vec3(mix(1.0, a, uStr)), 1.0);
 }`;
   var mkMat = (fragmentShader, uniforms) => new ShaderMaterial({ vertexShader: VS2, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   var Post = class {
@@ -40522,8 +40517,6 @@ void main() {
       this.aoRT = new WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
       this.aoOn = false;
       this.aoMat = mkMat(AO_FS, { tDepth: { value: this.sceneRT.depthTexture }, uPInv: { value: new Matrix4() }, uRes: { value: new Vector2(w, h) }, uRad: { value: 0.55 }, uPx: { value: 1 } });
-      this.aoMul = mkMat(AOMUL_FS, { tAO: { value: this.aoRT.texture }, uT: { value: new Vector2(1 / w, 1 / h) }, uStr: { value: 0.85 } });
-      Object.assign(this.aoMul, { blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor });
       this.bloomA = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
       this.bloomB = new WebGLRenderTarget(bw, bh, { type: UnsignedByteType, depthBuffer: false });
       this.brightMat = mkMat(BRIGHT_FS, { tSrc: { value: null }, uTexel: { value: new Vector2(1 / w, 1 / h) }, uThresh: { value: LOOK.threshold } });
@@ -40531,9 +40524,11 @@ void main() {
       this.finalMat = mkMat(FINAL_FS, {
         tSrc: { value: null },
         tBloom: { value: null },
+        tAO: { value: this.aoRT.texture },
         uBloom: { value: LOOK.bloom },
         uWarm: { value: LOOK.warm },
         uVig: { value: LOOK.vignette },
+        uAoStr: { value: 0 },
         uSh: { value: new Vector3(0.92, 0.98, 1.06) },
         uBlack: { value: 0.01 },
         uLift: { value: new Vector3() },
@@ -40566,6 +40561,7 @@ void main() {
       this.bloomOn = q.bloom;
       this.aoOn = !!q.ssao;
       this.finalMat.uniforms.uBloom.value = q.bloom ? LOOK.bloom : 0;
+      this.finalMat.uniforms.uAoStr.value = q.ssao ? 0.65 : 0;
     }
     setSize(w, h) {
       const pr = this.r.getPixelRatio(), rw = Math.max(1, w * pr | 0), rh = Math.max(1, h * pr | 0);
@@ -40573,7 +40569,6 @@ void main() {
       this.sceneRT.setSize(rw, rh);
       this.aoRT.setSize(Math.max(1, rw >> 1), Math.max(1, rh >> 1));
       this.aoMat.uniforms.uRes.value.set(rw, rh);
-      this.aoMul.uniforms.uT.value.set(1 / rw, 1 / rh);
       this.bloomA.setSize(bw, bh);
       this.bloomB.setSize(bw, bh);
       this.brightMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
@@ -40597,12 +40592,6 @@ void main() {
         this.quad.material = this.aoMat;
         r.setRenderTarget(this.aoRT);
         this.quad.render(r);
-        this.quad.material = this.aoMul;
-        r.setRenderTarget(this.sceneRT);
-        const ac = r.autoClear;
-        r.autoClear = false;
-        this.quad.render(r);
-        r.autoClear = ac;
       }
       if (raid.vm && !raid.player.dead) raid.vmx.render(r, raid.scene, raid.camera, raid.baseFov, this.sceneRT);
       if (this.bloomOn) {
