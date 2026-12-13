@@ -5,17 +5,25 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const LOOK = { bloom: 0.42, threshold: 1.12, warm: 0.55, vignette: 0.38 };
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
+const SAFE_FN = `
+vec3 safeRGB(vec3 x) {
+  return vec3(
+    (x.r >= 0.0 && x.r <= 65000.0) ? min(x.r, 16.0) : 0.0,
+    (x.g >= 0.0 && x.g <= 65000.0) ? min(x.g, 16.0) : 0.0,
+    (x.b >= 0.0 && x.b <= 65000.0) ? min(x.b, 16.0) : 0.0
+  );
+}`;
+
 const BRIGHT_FS = `
 uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThresh; varying vec2 vUv;
+${SAFE_FN}
 void main() {
   vec3 c = (
-    texture2D(tSrc, vUv + vec2(-uTexel.x, -uTexel.y)).rgb +
-    texture2D(tSrc, vUv + vec2( uTexel.x, -uTexel.y)).rgb +
-    texture2D(tSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb +
-    texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb
+    safeRGB(texture2D(tSrc, vUv + vec2(-uTexel.x, -uTexel.y)).rgb) +
+    safeRGB(texture2D(tSrc, vUv + vec2( uTexel.x, -uTexel.y)).rgb) +
+    safeRGB(texture2D(tSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb) +
+    safeRGB(texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb)
   ) * 0.25;
-  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); // 防止个别坏像素被泛光放大成大片色块
-  c = min(c, vec3(64.0));
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp((br - uThresh + 0.35) / 0.7, 0.0, 1.0);
   float w = max(br - uThresh, 0.0) + soft * soft * 0.25;
@@ -24,19 +32,20 @@ void main() {
 
 const BLUR_FS = `
 uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+${SAFE_FN}
 void main() {
-  vec3 c = texture2D(tSrc, vUv).rgb * 0.227027;
-  c += (texture2D(tSrc, vUv + uDir * 1.384615).rgb + texture2D(tSrc, vUv - uDir * 1.384615).rgb) * 0.316216;
-  c += (texture2D(tSrc, vUv + uDir * 3.230769).rgb + texture2D(tSrc, vUv - uDir * 3.230769).rgb) * 0.070270;
+  vec3 c = safeRGB(texture2D(tSrc, vUv).rgb) * 0.227027;
+  c += (safeRGB(texture2D(tSrc, vUv + uDir * 1.384615).rgb) + safeRGB(texture2D(tSrc, vUv - uDir * 1.384615).rgb)) * 0.316216;
+  c += (safeRGB(texture2D(tSrc, vUv + uDir * 3.230769).rgb) + safeRGB(texture2D(tSrc, vUv - uDir * 3.230769).rgb)) * 0.070270;
   gl_FragColor = vec4(c, 1.0);
 }`;
 
 const FINAL_FS = `
 uniform sampler2D tSrc, tBloom; uniform float uBloom, uWarm, uVig, uBlack; uniform vec3 uSh, uHi, uLift; varying vec2 vUv;
+${SAFE_FN}
 void main() {
-  vec4 c = texture2D(tSrc, vUv);
-  if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
-  if (uBloom > 0.0) c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
+  vec4 c = vec4(safeRGB(texture2D(tSrc, vUv).rgb), 1.0);
+  if (uBloom > 0.0) c.rgb += safeRGB(texture2D(tBloom, vUv).rgb) * uBloom;
   float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
   c.rgb *= mix(vec3(1.0), mix(uSh, uHi, smoothstep(0.05, 0.6, l)), uWarm);
   c.rgb = mix(vec3(l), c.rgb, 1.08);
@@ -51,12 +60,12 @@ void main() {
 // 屏幕空间环境光遮蔽（高档）：半分辨率、只读深度、法线由深度求导；结果在画枪之前乘到世界画面上
 const AO_FS = `
 uniform sampler2D tDepth; uniform mat4 uPInv; uniform vec2 uRes; uniform float uRad, uPx; varying vec2 vUv;
-vec3 vp(vec2 uv) { vec4 v = uPInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+vec3 vp(vec2 uv) { vec4 v = uPInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / (abs(v.w) < 1e-5 ? 1e-5 : v.w); }
 void main() {
   if (texture2D(tDepth, vUv).x >= 1.0) { gl_FragColor = vec4(1.0); return; }
   // 掠射角（远处地面、视平线附近）时两个导数几乎共线，叉积接近 0，直接 normalize 会得到 NaN，N 卡上会被泛光扩散成整条花屏
   vec3 P = vp(vUv), cr = cross(dFdx(P), dFdy(P));
-  if (dot(cr, cr) < 1e-14 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
+  if (dot(cr, cr) < 1e-14 || -P.z < 0.05 || -P.z > 60.0) { gl_FragColor = vec4(1.0); return; }
   vec3 N = cr * inversesqrt(dot(cr, cr));
   float rp = clamp(uRad * uPx / -P.z, 3.0, 80.0), a0 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.283, ao = 0.0;
   for (int i = 0; i < 10; i++) {
@@ -65,7 +74,7 @@ void main() {
     ao += max(dot(N, v / l) - 0.12, 0.0) * smoothstep(uRad * 2.2, uRad * 0.6, l);
   }
   float o = clamp(1.0 - ao * 0.2, 0.0, 1.0);
-  gl_FragColor = vec4(vec3(isnan(o) ? 1.0 : o), 1.0);
+  gl_FragColor = vec4(vec3((o >= 0.0 && o <= 1.0) ? o : 1.0), 1.0);
 }`;
 const AOMUL_FS = `
 uniform sampler2D tAO; uniform vec2 uT; uniform float uStr; varying vec2 vUv;
@@ -116,7 +125,8 @@ export class Post {
   }
 
   setQuality(q) {
-    if (this.sceneRT.samples !== q.samples) { this.sceneRT.samples = q.samples; this.sceneRT.dispose(); }
+    const wantSamples = q.ssao ? 0 : q.samples;
+    if (this.sceneRT.samples !== wantSamples) { this.sceneRT.samples = wantSamples; this.sceneRT.dispose(); }
     this.bloomOn = q.bloom; this.aoOn = !!q.ssao;
     this.finalMat.uniforms.uBloom.value = q.bloom ? LOOK.bloom : 0;
   }

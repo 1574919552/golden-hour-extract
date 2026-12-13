@@ -13,6 +13,7 @@ import { keys, mouse, pressed } from '../input.js';
 import { makeGrid, rollLoot, countAmmo, takeAmmo, def, itemValue, gridValue, removeItem, autoAdd, makeItem } from '../inventory.js';
 import { bagGrid } from '../profile.js';
 import * as SFX from '../audio.js';
+import * as Music from '../music.js';
 
 const EYE = 1.62, EYE_C = 1.08, R = 0.34;
 
@@ -43,6 +44,7 @@ export class Raid {
     this.active = this.lo.primary ? 'primary' : 'sidearm';
     this.fireT = 0; this.reloadT = 0; this.reloadDur = 1; this.healT = 0; this.healDur = 1; this.healItem = null;
     this.recAcc = 0; this.sprayN = 0; this.lastShot = -9; this.bloom = 0; this.ads = false; this.adsK = 0; this.mdx = 0; this.mdy = 0; this.reloadEmpty = false;
+    this.combatHoldT = 0; this.musicState = 'calm';
     this.extractT = 0; this.effects = []; this.loot = null; this.searchT = 0; this.ended = false;
 
     // 容器
@@ -147,6 +149,12 @@ export class Raid {
     this.updateEffects(dt);
     this.updateCamera(dt);
     this.hud.update(this, dt);
+    if (this.combatHoldT > 0) this.combatHoldT = Math.max(0, this.combatHoldT - dt);
+    let mState = 'calm';
+    if (this.extractT > 0) mState = 'extract';
+    else if (this.elapsed - this.lastShot < 4.5 || this.combatHoldT > 0 || this.enemies.some(e => !e.dead && e.state === 'engage')) mState = 'combat';
+    else if (this.enemies.some(e => !e.dead && (e.state === 'investigate' || e.aware > 0.2))) mState = 'alert';
+    if (mState !== this.musicState) { this.musicState = mState; Music.setState(mState); }
   }
 
   controls(dt) {
@@ -309,7 +317,7 @@ export class Raid {
     if (head) dmg *= 1.8;
     const ar = this.lo.armor;
     if (ar && !head && ar.dur > 0) { const A = ITEMS[ar.key].armor; const cut = dmg * A.cut * Math.min(1, 0.4 + ar.dur / A.dur); dmg -= cut; ar.dur = Math.max(0, ar.dur - cut * 0.4); }
-    P.hp -= dmg; SFX.hurt(); this.cancelHeal();
+    P.hp -= dmg; SFX.hurt(); this.cancelHeal(); this.combatHoldT = 5.0;
     this.shake = Math.min(1.2, this.shake + dmg / 30); if (dmg > 28) SFX.ring(Math.min(1, dmg / 50));
     this.hud.damageFrom(e.x, e.z, dmg);
     P.pitch += 0.02; P.yaw += (Math.random() - 0.5) * 0.03;

@@ -3,9 +3,12 @@
 import * as THREE from 'three';
 import { CELL, N, WALL_H } from './map.js';
 
+const DUMMY_TEX = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+DUMMY_TEX.needsUpdate = true;
+
 // 所有地面 / 墙材质共用的一组 uniform（材质按主题缓存、跨局复用，所以 uniform 也全局共用，每局更新取值）
 export const LU = {
-  tRefl: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
+  tRefl: { value: DUMMY_TEX }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
   tAO: { value: null }, uWorld: { value: N * CELL }, uTime: { value: 0 },
 };
 
@@ -13,7 +16,7 @@ export const LU = {
 const _c = new THREE.Vector3(), _t = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Matrix4(), _pl = new THREE.Plane(), _q = new THREE.Vector4(), _cp = new THREE.Vector4();
 export class FloorReflection {
   constructor() {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.cam = new THREE.PerspectiveCamera();
     this.hide = []; this.scale = 0.5; this.on = true;
     LU.tRefl.value = this.rt.texture;
@@ -23,8 +26,7 @@ export class FloorReflection {
     if (this.on) this.rt.setSize(Math.max(4, (w * scale) | 0), Math.max(4, (h * scale) | 0));
   }
   render(renderer, scene, camera) {
-    LU.uReflOn.value = this.on ? 1 : 0; LU.tRefl.value = this.rt.texture; // 菜单背景和局内各有一份，渲染前切换
-    if (!this.on) return;
+    if (!this.on) { LU.uReflOn.value = 0; LU.tRefl.value = DUMMY_TEX; return; }
     const cam = this.cam;
     camera.updateMatrixWorld();
     _c.setFromMatrixPosition(camera.matrixWorld);
@@ -39,16 +41,22 @@ export class FloorReflection {
     _cp.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
     const e = P.elements;
     _q.set((Math.sign(_cp.x) + e[8]) / e[0], (Math.sign(_cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
-    _cp.multiplyScalar(2 / _cp.dot(_q));
-    e[2] = _cp.x; e[6] = _cp.y; e[10] = _cp.z + 1 - 0.003; e[14] = _cp.w;
+    const dotQ = _cp.dot(_q);
+    if (Math.abs(dotQ) > 1e-5) {
+      _cp.multiplyScalar(2 / dotQ);
+      e[2] = _cp.x; e[6] = _cp.y; e[10] = _cp.z + 1 - 0.003; e[14] = _cp.w;
+    }
     cam.projectionMatrixInverse.copy(P).invert();
+    // 渲染倒影前禁用采样并绑定占位贴图，彻底杜绝 WebGL 反馈环
+    LU.uReflOn.value = 0; LU.tRefl.value = DUMMY_TEX;
     for (const o of this.hide) o.visible = false;
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(scene, cam);
     renderer.setRenderTarget(prev);
     for (const o of this.hide) o.visible = true;
+    LU.tRefl.value = this.rt.texture; LU.uReflOn.value = 1;
   }
-  dispose() { this.rt.dispose(); if (LU.tRefl.value === this.rt.texture) LU.tRefl.value = null; }
+  dispose() { this.rt.dispose(); if (LU.tRefl.value === this.rt.texture) LU.tRefl.value = DUMMY_TEX; }
 }
 
 const WPOS_V = `
@@ -86,12 +94,12 @@ export function floorLook(mat, k, wet = 0, seam = 0) {
   reflectedLight.indirectDiffuse *= lkAO; reflectedLight.directDiffuse *= mix(1.0, lkAO, 0.6);
   reflectedLight.indirectSpecular *= lkAO * mix(1.0, 0.12, uReflOn * min(1.0, uReflK * 1.5)); // 有真实倒影时，环境贴图的假反光大幅减弱`)
       .replace('#include <opaque_fragment>', `
-  if (uReflOn > 0.5) {
-    vec2 ruv = vLkR.xy / vLkR.w + (normal.xy - nonPerturbedNormal.xy) * 0.035;
+  if (uReflOn > 0.5 && vLkR.w > 0.001) {
+    vec2 ruv = clamp(vLkR.xy / max(vLkR.w, 1e-4) + (normal.xy - nonPerturbedNormal.xy) * 0.035, vec2(0.002), vec2(0.998));
     float rr = roughnessFactor;
     vec3 rc = min(textureLod(tRefl, ruv, min(rr * 6.0, 2.5)).rgb, vec3(1.6)); // 限亮，避免筒灯倒影变成刺眼方块
     if (any(isnan(rc)) || any(isinf(rc))) rc = vec3(0.0);
-    float fr = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
+    float fr = pow(clamp(1.0 - saturate(dot(normal, normalize(vViewPosition + vec3(1e-7)))), 0.0, 1.0), 4.0);
     float s = uReflK * (1.0 - rr) * (1.0 - rr) * mix(0.16, 1.0, fr) * mix(0.55, 1.0, lkAO) * (1.0 - lkSeam * 0.7);
     outgoingLight = outgoingLight * (1.0 - s * 0.5) + rc * s;
   }
@@ -195,7 +203,7 @@ vec4 layer(vec3 ro, vec3 rd, float D, float W, float hmin, float hmax, float sd,
   float dn = max(dot(rd, -vN), 1e-3), t = D / dn;
   vec3 p = ro + rd * t;
   float u = dot(p, vT) + sd * 997.0, id = floor(u / W), fu = fract(u / W);
-  float top = mix(hmin, hmax, pow(h1(id + sd), 1.7));
+  float top = mix(hmin, hmax, pow(max(h1(id + sd), 0.0), 1.7));
   float gap = 0.06 + 0.16 * h1(id * 3.1 + sd);
   vec2 g = vec2((fu - gap) / (1.0 - gap) * W / 3.2, p.y / 3.6), gi = floor(g), gf = fract(g);
   vec2 fw = fwidth(g); float aa = clamp(1.6 - max(fw.x, fw.y) * 2.2, 0.0, 1.0);   // 远处窗格小于像素时改成平均亮度，避免噪点
@@ -269,8 +277,8 @@ void main() {
   // 玻璃本身：边缘略暗、微弱反光
   float edge = smoothstep(0.0, 0.03, uv.x) * smoothstep(1.0, 0.97, uv.x) * smoothstep(0.0, 0.03, uv.y) * smoothstep(1.0, 0.97, uv.y);
   c *= mix(0.55, 1.0, edge);
-  c += uHaze * 0.04 * pow(1.0 - abs(dot(rd, vN)), 3.0);
-  gl_FragColor = vec4(c, 1.0);
+  c += uHaze * 0.04 * pow(clamp(1.0 - abs(dot(rd, vN)), 0.0, 1.0), 3.0);
+  gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(8.0)), 1.0);
   #include <colorspace_fragment>
 }`;
 const WINS = [];
@@ -333,7 +341,7 @@ void main() {
     fragmentShader: `uniform float uTime; uniform vec3 uCol; varying vec3 vWP, vWN, vLP;
 void main() {
   vec3 v = normalize(cameraPosition - vWP);
-  float fr = pow(1.0 - abs(dot(normalize(vWN), v)), 2.0);
+  float fr = pow(clamp(1.0 - abs(dot(normalize(vWN), v)), 0.0, 1.0), 2.0);
   float scan = 0.55 + 0.45 * step(0.45, fract(vWP.y * 38.0 - uTime * 1.6));
   float fl = 0.82 + 0.18 * sin(uTime * 31.0 + sin(uTime * 2.7) * 6.0);
   float glitch = step(0.985, fract(sin(floor(uTime * 9.0) * 12.9898) * 43758.5)) * 0.6;
@@ -363,7 +371,7 @@ void main() {
   float r = h2(gi) * 0.2, b = smoothstep(r, r - 0.06, length(gf + (vec2(h2(gi + 2.3), h2(gi + 5.1)) - 0.5) * 0.4)) * step(0.55, h2(gi + 9.0));
   float y = clamp(vL.y / 1.6 + 0.5, 0.0, 1.0);
   vec3 c = mix(vec3(0.015, 0.2, 0.22), vec3(0.04, 0.5, 0.48), y) * (0.7 + 0.3 * sin(vL.y * 6.0 + uTime * 1.5));
-  float fr = pow(1.0 - abs(dot(normalize(vWN), normalize(cameraPosition - vWP))), 2.0);
+  float fr = pow(clamp(1.0 - abs(dot(normalize(vWN), normalize(cameraPosition - vWP))), 0.0, 1.0), 2.0);
   c += vec3(0.5, 1.2, 1.1) * b * 0.9 + vec3(0.1, 0.6, 0.55) * fr * 0.4;
   gl_FragColor = vec4(c, 0.35 + b * 0.5 + fr * 0.3);
   #include <colorspace_fragment>
@@ -392,13 +400,13 @@ void main() {
   float band = step(0.93, fract(B.x * 0.8)) * pin;
   float ca = sin(B.x * 6.0 + uTime * 1.3 + sin(B.z * 5.0 - uTime)) * sin(B.z * 6.5 - uTime * 1.1 + sin(B.x * 4.0 + uTime * 0.7));
   vec3 liq = vec3(0.01, 0.06, 0.065) + vec3(0.02, 0.22, 0.2) * smoothstep(0.4, 1.0, ca) + vec3(0.03, 0.35, 0.32) * (1.0 - smoothstep(0.0, 0.06, abs(abs(pc) - pr - 0.02)));
-  vec3 pipeC = vec3(0.03, 0.045, 0.05) * (0.3 + sh) + vec3(0.12, 0.2, 0.2) * pow(sh, 12.0) + vec3(0.1, 0.9, 0.8) * band * 0.5;
+  vec3 pipeC = vec3(0.03, 0.045, 0.05) * (0.3 + sh) + vec3(0.12, 0.2, 0.2) * pow(max(sh, 0.0), 12.0) + vec3(0.1, 0.9, 0.8) * band * 0.5;
   vec3 bot = mix(liq, pipeC, pin);
   vec3 c = bot * exp(-t * 0.5) + vec3(0.004, 0.02, 0.022) * (1.0 - exp(-t * 0.5));
   // 玻璃面板分格（1 米）
   vec2 sd = abs(fract(vWP.xz + 0.5) - 0.5); float seam = 1.0 - smoothstep(0.004, 0.012, min(sd.x, sd.y));
-  float fr = 0.06 + 0.9 * pow(1.0 - max(-V.y, 0.0), 5.0);
-  if (uReflOn > 0.5) c = mix(c, min(texture2D(tRefl, vR.xy / vR.w + wav * 0.004).rgb, vec3(1.6)), fr);
+  float fr = 0.06 + 0.9 * pow(clamp(1.0 - max(-V.y, 0.0), 0.0, 1.0), 5.0);
+  if (uReflOn > 0.5 && vR.w > 0.001) c = mix(c, min(texture2D(tRefl, clamp(vR.xy / max(vR.w, 1e-4) + wav * 0.004, vec2(0.002), vec2(0.998))).rgb, vec3(1.6)), fr);
   c = mix(c, vec3(0.01, 0.015, 0.016), seam * 0.85);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>

@@ -1,7 +1,8 @@
 // 合成音效：用 WebAudio 现场生成，没有音频文件。
 // 枪声 = 瞬态爆音 + 噪声主体 + 低频冲击 + 机械声 + 室内混响尾音；远处的枪声更闷、混响更多，并按声速延迟。
-let ctx = null, master = null, muffleF = null, wet = null, noiseBuf = null;
+let ctx = null, master = null, muffleF = null, wet = null, noiseBuf = null, duckCb = null;
 export let volume = 0.6;
+export function setDuckHandler(fn) { duckCb = fn; }
 
 function impulse(c, sec, decay) {
   const n = Math.floor(c.sampleRate * sec), b = c.createBuffer(2, n, c.sampleRate);
@@ -27,6 +28,8 @@ function init() {
   return ctx;
 }
 export function unlock() { const c = init(); if (c && c.state === 'suspended') c.resume(); }
+export function getContext() { return init(); }
+export function getNoiseBuffer() { init(); return noiseBuf; }
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
 
 // 一条输出通道：增益 → 低通（距离越远越闷）→ 声像，同时送一份到混响
@@ -67,6 +70,7 @@ const GUN = {
 };
 export function shot(kind, pan = 0, dist = 0) {
   const c = init(); if (!c) return;
+  if (dist < 18 && duckCb) duckCb(dist < 3 ? 0.42 : 0.65, 0.06, 0.35);
   const G = GUN[kind] || GUN.pistol, t = c.currentTime + dist / 343;
   const far = Math.min(1, dist / 50), v = 0.94 + Math.random() * 0.12;
   const out = bus(t, distOpts(dist, pan, { send: G.tail * (0.5 + far * 0.9) }));
@@ -118,6 +122,7 @@ export function kill(head) {
 // 被重击：耳鸣 + 声音变闷
 export function ring(k = 1) {
   const c = init(); if (!c) return; const t = c.currentTime;
+  if (duckCb) duckCb(0.32, 0.12, 0.6);
   tone(bus(t, {}), t, 1.4 * k, 3600, 0, 0.04 * k, 'sine', 0.01);
   muffleF.frequency.cancelScheduledValues(t); muffleF.frequency.setValueAtTime(700, t); muffleF.frequency.exponentialRampToValueAtTime(20000, t + 1.3 * k);
 }
@@ -126,7 +131,7 @@ export function ring(k = 1) {
 export function click() { const c = init(); if (!c) return; noise(bus(c.currentTime, {}), c.currentTime, 0.04, { type: 'highpass', f: 4000, gain: 0.25 }); }
 export function reload() { foley('cloth'); }
 export function hit(head) { const c = init(); if (!c) return; const t = c.currentTime, o = bus(t, {}); noise(o, t, 0.05, { f: head ? 5200 : 3600, q: 6, gain: head ? 0.5 : 0.35 }); if (head) tone(o, t, 0.12, 2600, 0, 0.06); }
-export function hurt() { const c = init(); if (!c) return; const t = c.currentTime, o = bus(t, {}); noise(o, t, 0.18, { type: 'lowpass', f: 500, gain: 0.7 }); tone(o, t, 0.14, 95, 45, 0.6); }
+export function hurt() { const c = init(); if (!c) return; if (duckCb) duckCb(0.32, 0.12, 0.6); const t = c.currentTime, o = bus(t, {}); noise(o, t, 0.18, { type: 'lowpass', f: 500, gain: 0.7 }); tone(o, t, 0.14, 95, 45, 0.6); }
 export function step(dist = 0, pan = 0) { const c = init(); if (!c) return; const t = c.currentTime; noise(bus(t, distOpts(dist, pan, { send: 0.05 })), t, 0.05, { type: 'lowpass', f: 500 + Math.random() * 200, gain: 0.16 }); }
 export function rustle() { const c = init(); if (!c) return; noise(bus(c.currentTime, {}), c.currentTime, 0.12, { f: 1800, q: 1.2, gain: 0.18 }); }
 export function found(r) { const c = init(); if (!c) return; const t = c.currentTime; tone(bus(t, {}), t, 0.25 + r * 0.1, [440, 520, 660, 880, 1100][r] || 440, 0, 0.12 + r * 0.03, 'triangle', 0.01); }

@@ -10,6 +10,7 @@ import { buildScene } from './raid/render.js';
 import { gridValue, itemValue, autoAdd, removeItem } from './inventory.js';
 import { ITEMS } from './data.js';
 import * as SFX from './audio.js';
+import * as Music from './music.js';
 import { Post } from './raid/post.js';
 import { qOf } from './quality.js';
 import { lightPool } from './raid/render.js';
@@ -33,9 +34,10 @@ try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); }
 const app = {
   renderer, post, settings, profile: loadProfile(), raid: null, menu: null, selectedMap: 'matrix',
   applyQuality() { resize(); if (app.raid) app.raid.setLights(qOf(settings).lights); },
-  saveSettings() { SFX.setVolume(settings.vol); try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) { } },
+  saveSettings() { SFX.setVolume(settings.vol); Music.setVolume(settings.vol); try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) { } },
 };
 SFX.setVolume(settings.vol);
+Music.setVolume(settings.vol);
 app.hud = new Hud(document.getElementById('hud'));
 app.screens = new Screens(app);
 initInput(canvas);
@@ -65,10 +67,15 @@ app.toHideout = () => {
   if (!app.menu) buildMenuBackdrop();
   app.screens.tab = app.screens.tab || 'stash';
   app.screens.show('hideout');
+  Music.setTheme(app.selectedMap || 'solstice');
+  Music.setState('hideout');
+  Music.setMuffled(false);
 };
 
 app.startRaid = () => {
   SFX.unlock();
+  Music.start(app.selectedMap, 'calm');
+  Music.setMuffled(false);
   saveProfile(app.profile);
   app.screens.hide();
   loading.classList.remove('hidden'); loading.style.opacity = 1;
@@ -88,15 +95,16 @@ app.openLoot = c => {
   if (!app.raid || app.raid.ended) return;
   app.raid.loot = c;
   app.screens.show('loot', c);
+  Music.setMuffled(true);
   unlock();
 };
 app.closeLoot = () => {
   if (!app.raid) return;
-  app.raid.closeLoot(); app.screens.hide(); relock();
+  app.raid.closeLoot(); app.screens.hide(); Music.setMuffled(false); relock();
 };
 app.refreshLoot = () => { if (app.screens.mode === 'loot') app.screens.refresh(); };
 app.lootProgress = f => { if (app.screens.mode === 'loot') app.screens.lootProgress(f); };
-app.resume = () => { app.screens.hide(); relock(); };
+app.resume = () => { app.screens.hide(); Music.setMuffled(false); relock(); };
 // 重新锁定鼠标；被浏览器拒绝时不弹暂停菜单，而是提示"点击画面继续"，点一下就回到游戏
 const clickHint = document.createElement('div'); clickHint.id = 'click-hint'; clickHint.textContent = '点击画面继续'; clickHint.className = 'hidden'; document.body.appendChild(clickHint);
 let needClick = false;
@@ -134,6 +142,8 @@ app.endRaid = res => {
   setTimeout(() => {
     document.getElementById('hud').classList.add('hidden');
     app.screens.show('result', res);
+    Music.setState('hideout');
+    Music.setMuffled(res.result !== 'extract');
     if (app.raid) { app.raid.dispose(); app.raid = null; }
   }, res.result === 'dead' ? 1400 : 300);
 };
@@ -143,7 +153,7 @@ setKeyHandler(e => {
 });
 
 // ---------- 主循环 ----------
-let last = performance.now(), lostT = 0;
+let last = performance.now(), lostT = 0, lastMuf = false;
 // 帧率显示（设置里打开）
 const fpsEl = document.createElement('div'); fpsEl.id = 'fps'; document.body.appendChild(fpsEl); let fpsN = 0, fpsT = 0, fpsW = 0;
 function frame(now) {
@@ -156,6 +166,8 @@ function frame(now) {
     // 鼠标锁丢失（按了 Esc）→ 暂停
     if (!mouse.locked && !mode && !needClick) { lostT += dt; if (lostT > 0.3) app.screens.show('pause'); } else if (mouse.locked) lostT = 0;
     const paused = app.screens.mode === 'pause' || (!mouse.locked && !app.screens.mode);
+    const muf = paused || app.screens.mode === 'loot';
+    if (muf !== lastMuf) { lastMuf = muf; Music.setMuffled(muf); }
     if (!paused) raid.update(dt, mouse.locked && !app.screens.mode);
     post.render(raid, settings.post !== false);
   } else if (raid && raid.ended) {
@@ -179,7 +191,7 @@ function boot() {
   resize(); buildMenuBackdrop();
   loading.style.opacity = 0; setTimeout(() => loading.classList.add('hidden'), 350);
   app.toHideout();
-  addEventListener('pointerdown', () => SFX.unlock(), { once: true });
+  addEventListener('pointerdown', () => { SFX.unlock(); Music.onUnlock(); Music.start(app.selectedMap || 'solstice', 'hideout'); }, { once: true });
 }
 requestAnimationFrame(frame);
-window.__app = app; app.input = { mouse, keys, pressed };
+window.__app = app; app.input = { mouse, keys, pressed }; app.music = Music;
