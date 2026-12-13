@@ -344,38 +344,73 @@ export const takeHide = () => HIDE.splice(0);
 export function resetLook() { ANIM.length = 0; HIDE.length = 0; }
 export function tickAnim(t) { for (const f of ANIM) f(t); }
 
-// ---------- 全息投影：顶点里自转 + 上下浮动；片元里菲涅尔轮廓 + 扫描线 + 闪烁，叠加混合 ----------
-export function holoMat(color = 0x45f0dc, spin = 0.6, k = 1, land = false) {
+// 中庭全息，使用合并后的世界坐标同步所有部件
+export function holoMat(){
   return new THREE.ShaderMaterial({
-    defines: land ? { LAND: 1 } : {},
-    uniforms: { uTime: LU.uTime, uCol: { value: new THREE.Color(color).multiplyScalar(k) }, uSpin: { value: spin } },
-    vertexShader: `uniform float uTime, uSpin; varying vec3 vWP, vWN, vLP;
-void main() {
-  vLP = position;
-  float a = uTime * uSpin, c = cos(a), s = sin(a);
-  vec3 p = position; p.xz = mat2(c, -s, s, c) * p.xz; p.y += sin(uTime * 1.3) * 0.025 * step(0.001, abs(uSpin));
-  vec3 n = normal; n.xz = mat2(c, -s, s, c) * n.xz;
-  vec4 w = modelMatrix * vec4(p, 1.0); vWP = w.xyz; vWN = normalize(mat3(modelMatrix) * n);
-  gl_Position = projectionMatrix * viewMatrix * w;
-}`,
-    fragmentShader: `uniform float uTime; uniform vec3 uCol; varying vec3 vWP, vWN, vLP;
-void main() {
-  vec3 v = normalize(cameraPosition - vWP);
-  float fr = pow(clamp(1.0 - abs(dot(normalize(vWN), v)), 0.0, 1.0), 2.0);
-  float scan = 0.55 + 0.45 * step(0.45, fract(vWP.y * 38.0 - uTime * 1.6));
-  float fl = 0.82 + 0.18 * sin(uTime * 31.0 + sin(uTime * 2.7) * 6.0);
-  float glitch = step(0.985, fract(sin(floor(uTime * 9.0) * 12.9898) * 43758.5)) * 0.6;
-  float k = 0.22 + fr * 1.5;
-#ifdef LAND
-  // 程序化“大陆”：球面上低频噪声取阈值，大陆更亮，海洋几乎透明
-  vec3 q = normalize(vLP) * 2.3;
-  float n = sin(q.x * 1.7 + sin(q.y * 2.3)) * sin(q.y * 1.9 + sin(q.z * 1.6)) * sin(q.z * 1.4 + sin(q.x * 2.1) + 0.7);
-  k = 0.05 + fr * 1.2 + smoothstep(0.02, 0.12, n) * 0.9;
-#endif
-  gl_FragColor = vec4(uCol * k * scan * (fl - glitch), 1.0);
-}`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    uniforms:{time:LU.uTime},transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    blending:THREE.AdditiveBlending,
+    vertexShader:`uniform float time;varying float edge,height;
+    void main(){
+      vec3 p=position;
+      p.y+=sin(time*1.35)*.095;
+      vec4 v=modelViewMatrix*vec4(p,1.);
+      height=p.y;
+      edge=1.-abs(dot(normalize(normalMatrix*normal),normalize(-v.xyz)));
+      gl_Position=projectionMatrix*v;
+    }`,
+    fragmentShader:`uniform float time;varying float edge,height;
+    void main(){
+      float a=.26+1.26*edge*edge+.04*sin(height*170.-time*2.)+.035*sin(time*1.35);
+      gl_FragColor=vec4(vec3(.86,.95,1.)*a,1.);
+    }`
   });
+}
+
+// 仅在撤离坐标绘制色散光场，顶点动画不更新实例缓冲
+export function rift(scene,x,z){
+  const shards=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.ShaderMaterial({
+    uniforms:{time:LU.uTime},
+    vertexShader:`uniform float time;varying vec3 tint;
+    void main(){
+      float k=float(gl_InstanceID);
+      vec3 v=(instanceMatrix*vec4(position,1.)).xyz;
+      float burst=step(.92,fract(sin(k*4.4+floor(time*8.))*345.2));
+      v.y+=.125*sin(k+time*.8);
+      v.x+=.16*burst*sin(k*31.);
+      tint=mix(vec3(.025,.056,.075),vec3(.39,.62,.75),abs(normal.y));
+      if(mod(k,7.)<1.)tint=vec3(.62,.95,1.);
+      tint+=burst*vec3(.73,.04,.48);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);
+    }`,
+    fragmentShader:`varying vec3 tint;void main(){gl_FragColor=vec4(tint,1.);}`
+  }),156);
+  const o=new THREE.Object3D();
+  for(let i=0;i<shards.count;i++){
+    const a=i*2.39996,r=.59+1.02*(i%23)/23;
+    o.position.set(Math.sin(a)*r,.22+2.94*((i*17)%157)/157,Math.cos(a)*r);
+    o.scale.setScalar(.025+.12*(i%13)/13);
+    o.rotation.set(.34*Math.sin(a),a,.33*Math.cos(a));o.updateMatrix();shards.setMatrixAt(i,o.matrix);
+  }
+  shards.position.set(x,0,z);scene.add(shards);
+  const field=new THREE.Mesh(new THREE.CylinderGeometry(1.48,1.48,WALL_H,36,1,true),new THREE.ShaderMaterial({
+    uniforms:{time:LU.uTime},transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
+    vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform mat4 modelMatrix; varying vec3 v;uniform float time;
+    void main(){
+      vec2 eye=cameraPosition.xz-modelMatrix[3].xz;
+      float d=(v.x*eye.y-v.z*eye.x)/max(.001,length(eye-v.xz));
+      float seed=fract(sin(floor(v.y*34.)+floor(time*9.))*193.21);
+      float jump=step(.84,seed);
+      d+=jump*(seed-.92)*3.;
+      float scan=.86+.14*sin(v.y*301.+time*7.);
+      float offset=.018+jump*.21;
+      vec3 bands=abs(vec3(d-offset,d+offset,d));
+      vec3 rgb=exp(-bands*5.)*1.7+vec3(2.4*exp(-abs(d)*10.));
+      rgb+=jump*vec3(.34,.55,.72)*(1.-smoothstep(.2,1.3,abs(d)));
+      gl_FragColor=vec4(scan*rgb,1.);
+    }`
+  }));
+  field.position.set(x,WALL_H/2,z);scene.add(field);
 }
 
 // ---------- 液冷舱里的冷却液：竖向渐变 + 上浮气泡 ----------

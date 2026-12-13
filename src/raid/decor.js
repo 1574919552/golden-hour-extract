@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CELL, N, WALL_H } from './map.js';
 import { heightField, normalTex, roughTex, wrapTex } from './proctex.js';
-import { glassLook, holoMat, liquidMat, poolMat, ANIM, regHide } from './look.js';
+import { glassLook, holoMat, rift, liquidMat, poolMat, ANIM, regHide } from './look.js';
 
 const R = Math.random, V2 = THREE.Vector2;
 const S = o => new THREE.MeshStandardMaterial(o);
@@ -435,8 +435,7 @@ const BOTTLE = [[0, 0], [0.034, 0], [0.036, 0.17], [0.03, 0.2], [0.013, 0.24], [
 let SCI = null;
 function sciMats() {
   if (SCI) return SCI;
-  const wire = holoMat(0x45f0dc, 0.35, 0.7); wire.wireframe = true;
-  SCI = { wire, globe: holoMat(0x45f0dc, 0.35, 0.4, true), ring: holoMat(0x7af8ff, -0.25, 1.0), cone: holoMat(0x45f0dc, 0, 0.18), liquid: liquidMat() };
+  SCI = { cradle:holoMat(), liquid:liquidMat() };
   return SCI;
 }
 export const PROPS = {
@@ -608,20 +607,24 @@ export const PROPS = {
   },
   // ---------- 矩阵图科幻道具 ----------
   // 全息投影台：八棱金属立柱（带灯环）+ 光锥 + 漂浮旋转的全息地球（经纬网 + 实体 + 三道轨道环）
-  holo: (g, M) => {
-    const H = sciMats();
-    add(g, Cy(0.34, 0.1, 8), M.darkMetal, 0, 0.05, 0);
-    add(g, Cy(0.2, 0.82, 8, 0.17), M.darkMetal, 0, 0.5, 0);
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; add(g, B(0.03, 0.7, 0.04), M.steel, Math.cos(a) * 0.19, 0.5, Math.sin(a) * 0.19, 0, -a); }
-    add(g, Cy(0.27, 0.1, 8), M.darkMetal, 0, 0.96, 0);
-    add(g, new THREE.TorusGeometry(0.235, 0.012, 6, 40), M.cyanLed, 0, 1.012, 0, Math.PI / 2);
-    add(g, new THREE.TorusGeometry(0.205, 0.008, 6, 40), M.cyanLed, 0, 0.3, 0, Math.PI / 2);
-    add(g, Cy(0.08, 0.04, 16), M.whiteLed, 0, 1.03, 0);
-    const d = new THREE.Group(); d.userData.dyn = true; g.add(d);
-    add(d, Cy(0.06, 0.42, 28, 0.42, true), H.cone, 0, 1.24, 0);
-    add(d, new THREE.SphereGeometry(0.44, 28, 18), H.wire, 0, 1.82, 0);
-    add(d, new THREE.SphereGeometry(0.42, 32, 20), H.globe, 0, 1.82, 0);
-    for (const [rx, rz, r] of [[1.35, 0.2, 0.62], [1.1, -0.5, 0.68], [1.7, 0.7, 0.58]]) add(d, new THREE.TorusGeometry(r, 0.005, 4, 72), H.ring, 0, 1.82, 0, rx, 0, rz);
+  holo(g,M){
+    for(const [radius,y,mat] of [[.98,.08,M.darkMetal],[.94,.18,M.cyanLed],[.89,.26,M.black],[.72,.38,M.steel]])
+      add(g,Cy(radius,.13,32),mat,0,y);
+    // 投影统一用世界坐标做呼吸动画，合并后只绘制一次
+    const h=sciMats().cradle;
+    add(g,new THREE.SphereGeometry(1,40,16,0,Math.PI*2,Math.PI/2,Math.PI/2),h,0,3.06,0,0,0,0,1.9,1.21,.97);
+    add(g,new THREE.SphereGeometry(1,32,14,Math.PI*1.5,Math.PI,0,Math.PI/2),h,-.78,3.06,0,0,0,0,1.14,1.14,.97);
+    add(g,new THREE.TorusGeometry(1,.018,6,56),h,0,3.06,0,Math.PI/2,0,0,1.89,.96,1);
+    for(const z of [-.47,.47]){
+      const arc=new THREE.QuadraticBezierCurve3(new THREE.Vector3(-1.78,1.61,z),new THREE.Vector3(0,.65,z),new THREE.Vector3(1.78,1.61,z));
+      add(g,new THREE.TubeGeometry(arc,28,.051,7),h);
+      for(const s of [-1,1]) add(g,Cy(.048,.93,8),h,s*.91,1.7,z,0,0,s*.31);
+    }
+    for(const s of [-1,1]){
+      add(g,B(.04,.87,3.9),M.glass,s*1.67,.54);
+      for(const y of [.12,1])add(g,B(.095,.064,4),M.steel,s*1.67,y);
+      for(const z of [-1.95,0,1.95])add(g,B(.072,1,.072),M.darkMetal,s*1.67,.5,z);
+    }
   },
   // 液冷服务器舱：八棱玻璃舱，里面是发光的机架，外面一层带气泡的半透明冷却液，上下金属箍，顶部接管道
   coolpod: (g, M) => {
@@ -668,6 +671,11 @@ export const PROPS = {
   },
   serverbank: (g, M) => {
     add(g, B(1.3, 2.3, 0.72), M.darkMetal, 0, 1.15, -0.46);
+    for(const s of [-1,1]){
+      add(g,B(.024,2.1,.58),M.rackFace,s*.652,1.15,-.46);
+      add(g,B(.02,2.12,.62),M.glass,s*.675,1.15,-.46);
+      add(g,B(1.32,.024,.76),M.cyanLed,0,1.16+s*1.11,-.46);
+    }
     add(g, B(1.12, 2.08, 0.03), M.rackFace, 0, 1.16, -0.095);
     add(g, B(1.16, 2.12, 0.025), M.glass, 0, 1.16, -0.075);
     for (const s of [-0.52, 0.52]) add(g, B(0.025, 0.45, 0.03), M.black, s, 1.16, -0.055);
@@ -701,7 +709,17 @@ function grandHall(root,M,r){
     add(g,B(.07,.08,2*(b-t)),light,s*(a-t),y-.15);
     add(g,B(2*(a-t),.08,.07),light,0,y-.15,s*(b-t));
   }
-  if(neo)return;
+  if(neo){
+    for(const s of [-1,1]){
+      for(const z of [-10,-5,0,5,10]){
+        add(g,B(.24,.25,5.1),M.darkMetal,s*4.4,H-.7,z);
+        add(g,B(.065,.035,5.1),light,s*4.4,H-.84,z);
+        add(g,B(1.92,.17,.19),trim,s*5.25,H-.42,z,0,0,s*.35);
+      }
+      for(const z of [-12.5,12.5])add(g,B(2.1,.04,.06),light,s*3.55,H-.84,z,0,s*z*.05);
+    }
+    return;
+  }
   for(const s of [-1,1]){
     for(let i=0;i<10;i++)add(g,Cy(.26,H-.5,8,.35),M.fabric,s*(a-.36-i*.29),H/2,-b+.55+Math.sin(i)*.12);
     for(let j=0;j<5;j++){
@@ -725,7 +743,7 @@ function grandHall(root,M,r){
 
 export function decorate(scene, map, wallCells, isFloor) {
   const M = propMats(), root = new THREE.Group(), isM = map.theme === 'matrix';
-  const ledMat = isM ? M.darkMetal : M.led;
+  const ledMat = isM ? M.cyanLed : M.led;
   const plaster = S({ color: isM ? 0x161f21 : 0xe8dcc8, roughness: 0.85, emissive: isM ? 0x030808 : 0x1c140e });
   const dl = [], drop = 0.32, wd = 0.55, yS = WALL_H - drop;
   for (const r of map.rooms) {
@@ -789,6 +807,10 @@ export function decorate(scene, map, wallCells, isFloor) {
     let cx = x - dx, cy = y - dy, ext = true; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) { ext = false; break; } cx -= dx; cy -= dy; }
     const px = (x + 0.5 + dx * 0.5) * CELL, pz = (y + 0.5 + dy * 0.5) * CELL, ry = Math.atan2(dx, dy);
     // 矩阵穹顶：墙板接缝和落地窗立柱上的竖向青色灯带（靠泛光和地面倒影出效果）
+    if(isM&&!ext&&!map.rooms.some(r=>r.type!=='bridge'&&x+dx>=r.x&&x+dx<r.x+r.w&&y+dy>=r.y&&y+dy<r.y+r.h)){
+      const trim=sub(root,px,pz,ry);
+      add(trim,B(CELL,.014,.025),M.cyanLed,0,.12,.02);continue;
+    }
     if (isM && (x * 3 + y * 5) % 3 === 0) {
       const s = sub(root, px, pz, ry), ox = CELL / 2 - 0.02;
       add(s, B(0.14, WALL_H - 0.1, ext ? 0.1 : 0.05), M.darkMetal, ox, WALL_H / 2, ext ? 0.04 : 0.02);
@@ -1008,12 +1030,12 @@ function sciDecor(scene, root, map, M) {
     for (const x of [-len / 2 + 0.2, len / 2 - 0.2]) for (const z of [-0.16, 0.16]) add(s, Cy(0.007, WALL_H - y, 5), M.steel, x, (WALL_H + y) / 2, z);
     for (const [z, r] of [[-0.09, 0.032], [0, 0.026], [0.08, 0.036]]) add(s, Cy(r, len, 8), cable, 0, y + 0.012 + r, z, 0, 0, Math.PI / 2);
   };
-  // 走廊：每格一段，偏到一侧
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    if (map.at(x, y) === 1 || inRoom(x, y)) continue;
-    const alongX = map.at(x - 1, y) !== 1 || map.at(x + 1, y) !== 1;
-    const cx = (x + 0.5) * CELL, cz = (y + 0.5) * CELL;
-    if (alongX) tray(cx, cz + 0.55, CELL, 'x', WALL_H - 0.2); else tray(cx + 0.55, cz, CELL, 'z', WALL_H - 0.2);
+  for(const e of map.extracts)if(e.active)rift(scene,e.x*CELL,e.y*CELL);
+  // 通道保留负空间，只做顶棚边缘灯缝
+  for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+    if(map.at(x,y)===1||inRoom(x,y))continue;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(map.at(x+dx,y+dy)===1)
+      add(root,B(dx?.035:CELL,.02,dy?.035:CELL),M.cyanLed,(x+.5+dx*.38)*CELL,WALL_H-.03,(y+.5+dy*.38)*CELL);
   }
   // 房间：沿长边每 4 米一条，偶尔垂下一根电缆
   const droop = (x0, z0, x1, z1, y, sag) => {
@@ -1021,7 +1043,7 @@ function sciDecor(scene, root, map, M) {
     add(root, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.022, 6), cable);
   };
   for (const r of map.rooms) {
-    if (r.w < 4 || r.h < 4) continue;
+    if (!['server','lab'].includes(r.type)) continue;
     const alongX = r.w >= r.h, x0 = r.x * CELL, z0 = r.y * CELL, w = r.w * CELL, d = r.h * CELL, y = WALL_H - 0.34;
     const span = (alongX ? w : d) - 1.6, n = Math.max(1, Math.floor((alongX ? d : w) / 4));
     for (let i = 0; i < n; i++) {
@@ -1034,7 +1056,7 @@ function sciDecor(scene, root, map, M) {
   }
   // 玻璃地板冷却池：放在大厅或实验室里一块 3×2 格的空地上
   for (const r of map.rooms) {
-    if (r.type !== 'dome' && r.type !== 'lab' && r.type !== 'server') continue;
+    if (r.type !== 'lab' && r.type !== 'server') continue;
     let spot = null;
     for (let t = 0; t < 40 && !spot; t++) {
       const x = r.x + 1 + Math.floor(R() * Math.max(1, r.w - 4)), y = r.y + 1 + Math.floor(R() * Math.max(1, r.h - 3));

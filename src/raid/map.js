@@ -19,9 +19,9 @@ const ROOM_TYPES = {
   security: { name: '安保室', floor: 0x5d6268 },
   clinic: { name: '医务室', floor: 0xc9d3d2, hard: 3 },
   vault: { name: '贵宾金库', floor: 0x8a8078, hard: 2 },
-  dome: { name: '中央数据穹顶', floor: 0x1e2b2b, hard: 2 },
+  dome: { name: '摇篮中庭', floor: 0x1e2b2b, hard: 2 },
   server: { name: '量子机房', floor: 0x1a2224, hard: 3 },
-  bridge: { name: '玻璃连廊', floor: 0x222c2c, hard: 2 },
+  bridge: { name: '静默长廊', floor: 0x222c2c, hard: 2 },
   lab: { name: '神经实验室', floor: 0x263232, hard: 3 },
 };
 
@@ -80,6 +80,12 @@ export function generate(seed, theme = 'solstice') {
   // 金库放最小的房间
   rest.sort((a, b) => a.w * a.h - b.w * b.h); rest[0].type = 'vault';
   for (const r of rest.slice(1)) r.type = pool.length > 1 && rng() < 0.7 ? pool.splice(ri(0, pool.length - 2), 1)[0] : (isM ? 'bridge' : 'room');
+  if(isM){
+    for(const t of ['server','lab']) if(!rooms.some(r=>r.type===t)){
+      const r=rest.slice().reverse().find(r=>!['server','lab','vault'].includes(r.type));
+      if(r)r.type=t;
+    }
+  }
   const M_NAMES = { gallery: '赛博展厅', office: '架构师暗室', security: '矩阵安保室', vault: '核心金库' };
   for (const r of rooms) {
     if (!r.type) r.type = isM ? 'bridge' : 'room';
@@ -109,7 +115,7 @@ export function generate(seed, theme = 'solstice') {
     ? { dome: ['cybercase', 'serverrack', 'terminal'], server: ['serverrack', 'serverrack', 'terminal'], bridge: ['terminal', 'cybercase', 'medbox'], lab: ['medbox', 'terminal', 'serverrack'], gallery: ['cybercase', 'cybercase', 'terminal'], office: ['terminal', 'safe', 'serverrack'], security: ['weaponcase', 'weaponcase', 'terminal', 'medbox'], vault: ['cybercase', 'safe', 'serverrack'] }
     : { lobby: ['suitcase', 'suitcase', 'drawer'], suite: ['safe', 'suitcase', 'minibar', 'drawer'], room: ['suitcase', 'drawer', 'minibar'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox', 'minibar'], gallery: ['gallery', 'gallery', 'drawer'], office: ['pc', 'safe', 'drawer'], security: ['weaponcase', 'weaponcase', 'pc', 'medbox'], clinic: ['medbox', 'medbox', 'drawer'], vault: ['safe', 'safe', 'gallery'] };
   const PROP = isM
-    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'holo', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'coolpod', 'holo', 'locker'], gallery: ['plinth', 'plinth', 'bench', 'holo'], office: ['desk', 'serverbank', 'robotarm'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
+    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'coolpod', 'locker'], gallery: ['plinth', 'plinth', 'bench'], office: ['desk', 'serverbank', 'robotarm'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
     : { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
   const place = (x,y,kind,face=0,tall=false) => {
     if (at(x,y)!==0) return;
@@ -120,6 +126,13 @@ export function generate(seed, theme = 'solstice') {
     const nC = Math.min(CONT[r.type].length, 1 + Math.floor(r.w * r.h / 22));
     for (let i = 0; i < nC; i++) { const c = take(edge); if (!c) break; set(c.x, c.y, 3); containers.push({ x: c.x, y: c.y, face: c.face, kind: CONT[r.type][i % CONT[r.type].length], room: r.id }); }
     const cx=Math.floor(r.cx);
+    if(r.type==='dome'){
+      place(cx,Math.floor(r.cy),'holo');
+      for(const c of edge) if(c.x===r.x||c.x===r.x+r.w-1){
+        if(c.y%3!==0)place(c.x,c.y,'serverbank',c.face,true);
+      }
+      continue;
+    }
     if (r.type==='lobby') {
       // 两侧座席留出中央通道，边缘保留横向通路
       place(cx,r.y+1,'rostrum');
@@ -137,9 +150,9 @@ export function generate(seed, theme = 'solstice') {
     if(['vault','office','suite'].includes(r.type)){
       const c=take(edge); if(c) place(c.x,c.y,'strongbox',c.face,true);
     }
-    const nP = Math.floor(r.w * r.h / 16);
+    const nP = Math.max(['lab','server'].includes(r.type)?3:0,Math.floor(r.w*r.h/16));
     for (let i = 0; i < nP; i++) {
-      const kind = PROP[r.type][ri(0, PROP[r.type].length - 1)];
+      const kind = i===0&&r.type==='lab'?'robotarm':r.type==='server'&&i<3?'coolpod':PROP[r.type][ri(0, PROP[r.type].length - 1)];
       const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank' || kind === 'coolpod';
       let c;
       if (kind === 'pillar' || kind === 'plinth' || kind === 'table' || kind === 'sofa' || kind === 'stool' || kind === 'planter' || kind === 'holo') {
@@ -168,7 +181,7 @@ export function generate(seed, theme = 'solstice') {
 
   // --- 撤离点：选离外墙近、彼此远的几个地面格 ---
   const EX_NAMES = isM
-    ? ['东侧磁悬浮梯', '冷却塔竖井', '顶层无人机坪', '地下光纤通道', '玻璃天桥索降点']
+    ? ['故障裂隙一','故障裂隙二','故障裂隙三','故障裂隙四']
     : ['飞艇泊位一','飞艇泊位二','飞艇泊位三','飞艇泊位四'];
   const floorCells = []; for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (at(x, y) === 0) floorCells.push({ x, y });
   const edgeScore = c => Math.min(c.x, c.y, N - 1 - c.x, N - 1 - c.y);

@@ -94,7 +94,7 @@ export const MAPS = {
     highlights: '金条 · 古董花瓶 · 至日之心',
   },
   matrix: {
-    id: 'matrix', name: '矩阵数据穹顶 · 60F 暗夜', tag: '矩阵暗夜 · 赛博潜行', diff: '★★☆', enemies: 13,
+    id: 'matrix', name: '幕网 · 60F 数据穹顶', tag: '矩阵暗夜 · 赛博潜行', diff: '★★☆', enemies: 13,
     desc: '午夜暴雨中的企业数据穹顶。翡翠冷光与黑曜石长廊间潜伏着红眸特战守卫，机柜与全息展柜藏有高价科技核心。',
     highlights: '神经芯片 · AI 黑匣子 · 矩阵核心',
   },

@@ -238,7 +238,7 @@ export function buildScene(map, renderer) {
     const n = Math.max(1, Math.floor(r.w * r.h / 30));
     for (let i = 0; i < n; i++) {
       const x = (r.x + r.w * (i + 0.5) / n) * CELL, z = (r.y + r.h / 2) * CELL;
-      anchors.push({ x, y: 3.0, z, c: isM ? 0xc2d8dc : 0xffc890, i: isM ? 2.1 : ['suite','vault','office'].includes(r.type) ? 1.65 : 3.2, d: isM ? 17 : 14, k: isM ? 1.4 : 1.15 });
+      anchors.push({ x, y: 3.0, z, c: isM ? 0xc2d8dc : 0xffc890, i: isM ? (r.type==='dome'?3.4:r.type==='bridge'?1.5:2.1) : ['suite','vault','office'].includes(r.type) ? 1.65 : 3.2, d: isM ? 17 : 14, k: isM ? 1.4 : 1.15 });
     }
   }
 
@@ -254,7 +254,11 @@ export function buildScene(map, renderer) {
     grp.position.set(px, 0, pz); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][p.face] ?? 0;
     grp.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(grp);
-    if (p.kind === 'planter') {
+    if (p.kind === 'holo') {
+      addCol(px-.84,pz-.84,px+.84,pz+.84,.42,false);
+      for(const s of [-1,1]) addCol(px+s*1.67-.05,pz-2,px+s*1.67+.05,pz+2,1,false);
+    }
+    else if (p.kind === 'planter') {
       addCol(px - 0.36, pz - 0.36, px + 0.36, pz + 0.36, b.max.y, !!p.tall);
     } else {
       const ix = (b.max.x - b.min.x) > 0.4 ? 0.02 : 0;

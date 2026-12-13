@@ -67,7 +67,7 @@ export class Screens {
     this.root.innerHTML = `
       <div class="ho">
         <div class="topbar">
-          <div class="brand"><span class="kicker">至日酒店 · 47F</span><b>GOLDEN<em>HOUR</em></b><span class="mode">撤 离 行 动</span></div>
+          <div class="brand"><span class="kicker">奥瑞莲 · 幕网</span><b>GOLDEN<em>HOUR</em></b><span class="mode">撤 离 行 动</span></div>
           <div class="tabs">${[['stash', '仓库与配装'], ['trader', '商人'], ['deploy', '出发']].map(([k, n]) => `<button class="tab ${this.tab === k ? 'on' : ''}" data-t="${k}">${n}</button>`).join('')}</div>
           <div class="money"><span>资金</span><b>${fmt(p.money)}</b></div>
         </div>
@@ -317,7 +317,7 @@ export class Screens {
     const r = this.data;
     const T = { extract: ['撤离成功', 'win', `从「${r.extractName}」安全撤离`], dead: ['阵亡', 'lose', r.killer ? `被「${r.killer}」击倒` : '行动失败'], mia: ['失踪', 'lose', '超过行动时限，未能撤离'] }[r.result];
     const mm = Math.floor(r.time / 60), ss = String(Math.floor(r.time % 60)).padStart(2, '0');
-    this.root.innerHTML = `<div class="result"><span class="kicker">行动结束 · 至日酒店 47F</span><div class="e-t ${T[1]}">${T[0]}</div><div class="e-sub">${T[2]}</div>
+    this.root.innerHTML = `<div class="result"><span class="kicker">行动结束 · ${MAPS[this.app.selectedMap].name}</span><div class="e-t ${T[1]}">${T[0]}</div><div class="e-sub">${T[2]}</div>
       <div class="e-row"><div><b>${r.result === 'extract' ? fmt(r.value) : fmt(r.saved)}</b><span>${r.result === 'extract' ? '带出物资价值' : '安全箱保住'}</span></div><div><b>${r.kills}</b><span>击杀</span></div><div><b>${r.dmg}</b><span>造成伤害</span></div><div><b>${Math.round(r.acc * 100)}%</b><span>命中率</span></div><div><b>${mm}:${ss}</b><span>存活时间</span></div></div>
       ${r.result !== 'extract' && r.lost ? `<div class="e-lost">损失装备与物资 <b>${fmt(r.lost)}</b></div>` : ''}
       ${r.unloaded ? `<div class="e-sub" style="margin:0">${r.unloaded} 件战利品已自动存入仓库</div>` : ''}
