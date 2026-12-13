@@ -255,10 +255,11 @@ function createBus(ctx, noiseBuf, bpm, vol = 0.6) {
   delayL.delayTime.value = dt; delayR.delayTime.value = dt * 0.666;
   const fbL = ctx.createGain(), fbR = ctx.createGain(); fbL.gain.value = 0.30; fbR.gain.value = 0.26;
   const dLP = ctx.createBiquadFilter(); dLP.type = 'lowpass'; dLP.frequency.value = 2000;
+  const dHP = ctx.createBiquadFilter(); dHP.type = 'highpass'; dHP.frequency.value = 35;
   const delayOut = ctx.createGain(); delayOut.gain.value = 0.24;
   const delaySend = ctx.createGain(); delaySend.gain.value = 1.0;
   delaySend.connect(delayL); delaySend.connect(delayR);
-  delayL.connect(fbL); fbL.connect(dLP); dLP.connect(delayR);
+  delayL.connect(fbL); fbL.connect(dLP); dLP.connect(dHP); dHP.connect(delayR);
   delayR.connect(fbR); fbR.connect(delayL);
   delayL.connect(delayOut); delayR.connect(delayOut); delayOut.connect(duckGain);
 
@@ -280,6 +281,11 @@ function createBus(ctx, noiseBuf, bpm, vol = 0.6) {
   };
 }
 
+// 播完立即断开临时节点，防止后台长期运行或 GC 延迟导致僵尸节点在总线堆积
+function autoFree(src, ...nodes) {
+  src.onended = () => { for (const n of nodes) try { n.disconnect(); } catch {} };
+}
+
 // ---------- 乐器合成 ----------
 function playRhodes(b, t, notes, dur) {
   const c = b.ctx, bus = b.chordsIn;
@@ -299,6 +305,7 @@ function playRhodes(b, t, notes, dur) {
     g.gain.exponentialRampToValueAtTime(0.0001, nt + dur);
 
     car.connect(g); g.connect(bus);
+    autoFree(car, car, mod, modG, g);
     car.start(nt); mod.start(nt);
     car.stop(nt + dur + 0.04); mod.stop(nt + dur + 0.04);
   });
@@ -312,7 +319,8 @@ function playWarmPad(b, t, notes, dur, bright = 1.0) {
   lp.frequency.exponentialRampToValueAtTime(520, t + dur);
   lp.connect(b.layers.pad);
 
-  notes.slice(0, 4).forEach((m, idx) => {
+  const sub = notes.slice(0, 4);
+  sub.forEach((m, idx) => {
     const f = mtof(m);
     const o1 = c.createOscillator(); o1.type = 'sawtooth'; o1.frequency.setValueAtTime(f, t); o1.detune.value = idx % 2 === 0 ? -7 : 7;
     const o2 = c.createOscillator(); o2.type = 'triangle'; o2.frequency.setValueAtTime(f * 0.5, t);
@@ -323,6 +331,8 @@ function playWarmPad(b, t, notes, dur, bright = 1.0) {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     const g2 = c.createGain(); g2.gain.value = 0.45;
     o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(lp);
+    if (idx === sub.length - 1) autoFree(o1, o1, o2, g2, g, lp);
+    else autoFree(o1, o1, o2, g2, g);
     o1.start(t); o2.start(t);
     o1.stop(t + dur + 0.06); o2.stop(t + dur + 0.06);
   });
@@ -338,9 +348,13 @@ function playFunkStab(b, t, notes) {
   g.gain.linearRampToValueAtTime(0.09, t + 0.005);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
   lp.connect(g); g.connect(b.layers.stab);
-  notes.slice(1, 4).forEach(m => {
+  const sub = notes.slice(1, 4);
+  sub.forEach((m, idx) => {
     const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(mtof(m + 12), t);
-    o.connect(lp); o.start(t); o.stop(t + 0.13);
+    o.connect(lp);
+    if (idx === sub.length - 1) autoFree(o, o, lp, g);
+    else autoFree(o, o);
+    o.start(t); o.stop(t + 0.13);
   });
 }
 
@@ -361,6 +375,7 @@ function playMoogBass(b, t, midi, dur, soft = false) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
   s1.connect(fl); fl.connect(g); sub.connect(g); g.connect(b.layers.bass);
+  autoFree(s1, s1, sub, fl, g);
   s1.start(t); sub.start(t);
   s1.stop(t + dur + 0.03); sub.stop(t + dur + 0.03);
 }
@@ -388,6 +403,7 @@ function playSilkyLead(b, t, midi, dur) {
 
   o1.connect(lp); o2.connect(o2g); o2g.connect(lp); lp.connect(g);
   g.connect(b.layers.lead);
+  autoFree(o1, o1, o2, vib, vg, o2g, lp, g);
   o1.start(t); o2.start(t); vib.start(t);
   o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
 }
@@ -401,6 +417,7 @@ function playKick(b, t, accent = 1) {
   g.gain.linearRampToValueAtTime(0.45 * accent, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
   o.connect(g); g.connect(b.layers.drums);
+  autoFree(o, o, g);
   o.start(t); o.stop(t + 0.3);
 }
 
@@ -409,7 +426,7 @@ function playSnareClap(b, t, accent = 1) {
   const body = c.createOscillator(); body.type = 'triangle';
   body.frequency.setValueAtTime(195, t); body.frequency.exponentialRampToValueAtTime(110, t + 0.07);
   const bg = c.createGain(); bg.gain.setValueAtTime(0.18 * accent, t); bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-  body.connect(bg); bg.connect(bus); body.start(t); body.stop(t + 0.13);
+  body.connect(bg); bg.connect(bus); autoFree(body, body, bg); body.start(t); body.stop(t + 0.13);
 
   const s = c.createBufferSource(); s.buffer = b.noiseBuf;
   const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1850; bp.Q.value = 0.85;
@@ -417,6 +434,7 @@ function playSnareClap(b, t, accent = 1) {
   ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.24 * accent, t + 0.003);
   ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
   s.connect(bp); bp.connect(ng); ng.connect(bus);
+  autoFree(s, s, bp, ng);
   s.start(t, Math.random() * 0.4, 0.16);
 }
 
@@ -429,6 +447,7 @@ function playHat(b, t, open = false, accent = 1) {
   g.gain.linearRampToValueAtTime((open ? 0.075 : 0.058) * accent, t + 0.002);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(hp); hp.connect(g); g.connect(b.layers.perc);
+  autoFree(s, s, hp, g);
   s.start(t, Math.random() * 0.5, dur + 0.02);
 }
 
@@ -438,6 +457,7 @@ function playRim(b, t, accent = 1) {
   const g = c.createGain(); g.gain.setValueAtTime(0.10 * accent, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
   const rs = c.createGain(); rs.gain.value = 0.22;
   o.connect(g); g.connect(b.layers.perc); g.connect(rs); rs.connect(b.reverbSend);
+  autoFree(o, o, g, rs);
   o.start(t); o.stop(t + 0.06);
 }
 
@@ -451,6 +471,7 @@ function playTom(b, t, pitch, accent = 0.85) {
   g.gain.linearRampToValueAtTime(0.28 * accent, t + 0.005);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
   o.connect(g); g.connect(b.layers.drums);
+  autoFree(o, o, g);
   o.start(t); o.stop(t + 0.22);
 }
 
@@ -463,6 +484,7 @@ function playCrash(b, t) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
   const rs = c.createGain(); rs.gain.value = 0.45;
   s.connect(bp); bp.connect(g); g.connect(b.layers.perc); g.connect(rs); rs.connect(b.reverbSend);
+  autoFree(s, s, bp, g, rs);
   s.start(t, Math.random() * 0.2, 1.0);
 }
 
@@ -476,6 +498,7 @@ function playRiser(b, t, dur) {
   g.gain.exponentialRampToValueAtTime(0.08, t + dur * 0.9);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.04);
   s.connect(bp); bp.connect(g); g.connect(b.layers.perc);
+  autoFree(s, s, bp, g);
   s.start(t, Math.random() * 0.2, dur + 0.08);
 }
 
@@ -485,6 +508,7 @@ function playArp(b, t, midi, dur) {
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(850, t + dur);
   const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.10, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(lp); lp.connect(g); g.connect(b.layers.lead);
+  autoFree(o, o, lp, g);
   o.start(t); o.stop(t + dur + 0.03);
 }
 
@@ -573,8 +597,31 @@ function scheduleStep(b, themeName, track, step256, t, m, raidSec = 0) {
 
 // ---------- 实时播放器状态 ----------
 let bus = null, timer = null, curTheme = 'solstice', curState = 'hideout';
-let trackIdx = 0, raidSec = 0;
+let trackIdx = 0, raidSec = 0, visBound = false, suspendTimer = null;
 let nextTime = 0, stepIdx = 0, curVol = 0.6, muffled = false, wantStart = false;
+
+function handleVisibility() {
+  if (!bus) return;
+  if (document.hidden) {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (suspendTimer) clearTimeout(suspendTimer);
+    bus.master.gain.setTargetAtTime(0.0001, bus.ctx.currentTime, 0.05);
+    suspendTimer = setTimeout(() => {
+      if (document.hidden && bus && bus.ctx.state === 'running' && bus.ctx.suspend) bus.ctx.suspend().catch(() => {});
+    }, 120);
+  } else {
+    if (suspendTimer) { clearTimeout(suspendTimer); suspendTimer = null; }
+    if (!wantStart) return;
+    const resumeRun = () => {
+      if (!bus || !wantStart || document.hidden) return;
+      applyMuffle(bus);
+      nextTime = bus.ctx.currentTime + 0.08;
+      if (!timer) timer = setInterval(tick, 50);
+    };
+    if (bus.ctx.state === 'suspended' && bus.ctx.resume) bus.ctx.resume().then(resumeRun).catch(() => {});
+    else resumeRun();
+  }
+}
 
 function syncDelay(b, trk) {
   const dt = 0.75 * 60 / trk.bpm;
@@ -641,10 +688,15 @@ export function start(theme = curTheme, state = curState) {
   curTheme = theme; curState = state; wantStart = true; raidSec = 0;
   if (themeChanged) { trackIdx = 0; stepIdx = 0; }
   SFX.setDuckHandler(duck);
+  if (!visBound && typeof document !== 'undefined') {
+    visBound = true;
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
   const b = ensureBus();
   if (!b) return;
   syncDelay(b, getTrack(curTheme, trackIdx));
   applyMix(b, curState, false);
+  if (typeof document !== 'undefined' && document.hidden) return;
   if (!timer) {
     nextTime = b.ctx.currentTime + 0.05;
     stepIdx = 0;
