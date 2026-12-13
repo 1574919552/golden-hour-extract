@@ -79,10 +79,18 @@ app.startRaid = () => {
   saveProfile(app.profile);
   app.screens.hide();
   loading.classList.remove('hidden'); loading.style.opacity = 1;
-  document.getElementById('ltxt').textContent = app.selectedMap === 'matrix' ? '正在接入矩阵穹顶' : '正在潜入酒店';
+  document.getElementById('ltxt').textContent = app.selectedMap === 'matrix' ? '正在接入幕网' : '正在潜入奥瑞莲酒店';
   setTimeout(() => {
     post.setTheme(app.selectedMap);
     app.raid = new Raid(app, app.selectedMap); resize();
+    // 在加载遮罩下预编译相机背后和远处的材质，避免转身首次见到时编译。
+    const raid=app.raid;
+    const target=renderer.getRenderTarget();
+    try {
+      if(settings.post!==false) renderer.setRenderTarget(post.sceneRT);
+      renderer.compile(raid.scene,raid.camera);
+      renderer.compile(raid.vmx.scene,raid.vmx.cam);
+    } finally { renderer.setRenderTarget(target); }
     loading.style.opacity = 0; setTimeout(() => loading.classList.add('hidden'), 350);
     document.getElementById('hud').classList.remove('hidden');
     app.screens.mode = null;
@@ -174,9 +182,9 @@ function frame(now) {
     raid.player.pitch -= dt * 0.3; raid.updateCamera(dt); post.render(raid, settings.post !== false);
   } else if (app.menu) {
     const m = app.menu; m.t += dt * 0.04;
-    const cx = N * CELL / 2, cz = N * CELL / 2, r = N * CELL * 0.18;
-    m.cam.position.set(cx + Math.cos(m.t) * r, 2.2, cz + Math.sin(m.t) * r);
-    m.cam.lookAt(cx + Math.cos(m.t + 1.2) * r * 1.6, 1.6, cz + Math.sin(m.t + 1.2) * r * 1.6);
+    const hall=m.map.rooms[0],cx=hall.cx*CELL,cz=hall.cy*CELL;
+    m.cam.position.set(cx+Math.sin(m.t)*1.1,1.78,cz+10+Math.cos(m.t)*1.4);
+    m.cam.lookAt(cx,3.8,cz-9);
     m.cam.updateMatrixWorld(); m.refl.render(renderer, m.scene, m.cam); renderer.render(m.scene, m.cam);
   }
   endFrame();

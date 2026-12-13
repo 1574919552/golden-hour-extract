@@ -52,6 +52,7 @@ export class Raid {
     this.bodies = []; this.piles = [];
 
     // 敌人
+    this.soldierGeometry=new Map();
     this.enemies = [];
     const far = this.map.floorCells.filter(c => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 26);
     const count = MDEF.enemies || 11;
@@ -570,6 +571,8 @@ export class Raid {
   teleport(x, z, yaw) { this.player.x = x; this.player.z = z; if (yaw != null) this.player.yaw = yaw; }
 
   dispose() {
+    for(const enemy of this.enemies)enemy.m.skel.dispose();
+    this.soldierGeometry.clear();
     this.objs.refl.dispose(); this.vmx.dispose(); this.puffs.dispose(); this.glow.dispose(); this.decals.dispose(); this.shells.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
   }

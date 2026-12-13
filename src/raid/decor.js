@@ -412,13 +412,20 @@ export function bakeWorld(root, scene, cast = false) {
   root.traverse(o => { if (o.userData.dyn) { dyns.push(o); o.traverse(c => skip.add(c)); } });
   root.traverse(o => {
     if (!o.isMesh || skip.has(o)) return;
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    // 保持索引，避免将圆角和曲面展开为重复的三角形顶点
+    const g=o.geometry.clone();
+    if(!g.index){
+      const size=g.attributes.position.count;
+      const indices=size>65535?new Uint32Array(size):new Uint16Array(size);
+      for(let i=0;i<size;i++)indices[i]=i;
+      g.setIndex(new THREE.BufferAttribute(indices,1));
+    }
     g.applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-    if (o.material.userData.box || !g.attributes.uv) boxUV(g);
+    if (!g.attributes.uv) boxUV(g);
     if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(g); olds.push(o.geometry);
   });
-  for (const [m, gs] of by) { const g = mergeGeometries(gs); gs.forEach(x => x.dispose()); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = cast; scene.add(mesh); }
+  for (const [m, gs] of by) { const g = mergeGeometries(gs); if(m.userData.box)boxUV(g); gs.forEach(x => x.dispose()); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = cast; scene.add(mesh); }
   olds.forEach(g => g.dispose());
   for (const o of dyns) { o.matrixWorld.decompose(o.position, o.quaternion, o.scale); scene.add(o); }
 }
@@ -923,7 +930,7 @@ function wallScreen() {
 function hotelDecor(scene, map, M, root) {
   for(const e of map.extracts) if(e.active){
     const distances=[N-e.y,e.x,e.y,N-e.x];
-    const dock=sub(root,e.x*CELL,e.y*CELL,-distances.indexOf(Math.min(...distances))*Math.PI/2);
+    const dock=sub(root,e.x*CELL,e.y*CELL,e.dockYaw??(-distances.indexOf(Math.min(...distances))*Math.PI/2));
     // 中间留空供玩家进出，两侧用阶梯钢架和琥珀信标标识
     for(const s of [-1,1]){
       const x=s*1.72;
@@ -939,11 +946,8 @@ function hotelDecor(scene, map, M, root) {
       for(const s of [-1,1]) for(let i=0;i<4;i++)add(mast,Cy(.022,.035,6),M.brass,s*w*.37,y+h*(i-1.5)/4,-w/2,Math.PI/2);
     }
     for(let i=0;i<9;i++)add(dock,B(.17,.05,.4),M.steel,-1.39+i*.16,2.13+i*.057,1.66);
-    const ship=sub(dock,.57,1.54,0);
-    add(ship,new THREE.SphereGeometry(1,24,12),M.steel,0,2.88,0,0,0,0,1.31,.39,.39);
-    for(let j=-3;j<=3;j++)add(ship,new THREE.TorusGeometry(.39*Math.sqrt(1-(j*.28)**2),.01,4,20),M.darkMetal,j*.367,2.88,0,0,Math.PI/2);
-    add(ship,B(.49,.16,.22),M.brass,0,2.47);
-    add(ship,B(.34,.52,.06),M.steel,1.1,2.93,0,0,0,-.35);
+    for(const y of [2.28,2.52])add(dock,B(1.53,.022,.021),M.brass,-.7,y,1.43,0,0,.34);
+    for(let i=0;i<5;i++)add(dock,B(.022,.36,.022),M.brass,-1.34+i*.31,2.22+i*.107,1.43);
   }
   const inRoom = (x, y) => map.rooms.find(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
   const rugTex = wrapTex(cv(512, 512, (c, w, h) => {

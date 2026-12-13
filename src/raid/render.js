@@ -145,7 +145,7 @@ export function buildScene(map, renderer) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (map.at(x, y) === 1 && (isFloor(x + 1, y) || isFloor(x - 1, y) || isFloor(x, y + 1) || isFloor(x, y - 1))) wallCells.push([x, y]);
   const exterior = (x, y, dx, dy) => { let cx = x, cy = y; while (cx >= 0 && cy >= 0 && cx < N && cy < N) { if (map.at(cx, cy) !== 1) return false; cx += dx; cy += dy; } return true; };
 
-  const winMat = windowMat(theme);
+  const winMat = windowMat(theme,map.extracts);
   const winGeo = new THREE.PlaneGeometry(CELL, WALL_H - 0.75);
   const wins = [], beams = [], mullions = [], extWinSet = new Set();
   for (const [x, y] of wallCells) {

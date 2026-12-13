@@ -19,7 +19,7 @@ export class Enemy {
     this.state = 'patrol'; this.path = null; this.wait = Math.random() * 3;
     this.aware = 0; this.react = 0; this.fireT = 0; this.burst = 0; this.reloadT = 0;
     this.lastSeen = null; this.searchT = 0; this.strafe = 0; this.strafeT = 0; this.walk = 0; this.dead = false; this.hitFlash = 0; this.stagger = 0;
-    this.m = new Soldier(type, this.T.weapon, theme); this.crouch = false; this.px = x; this.pz = z; this.hitDir = [0, 0];
+    this.m = new Soldier(type, this.T.weapon, theme, raid.soldierGeometry); this.crouch = false; this.px = x; this.pz = z; this.hitDir = [0, 0];
     this.home = { x, z }; this.homeRoom = roomAt(raid.map, x, z);
     this.m.root.position.set(x, 0, z); this.m.root.rotation.y = this.yaw;
     raid.scene.add(this.m.root);

@@ -75,17 +75,23 @@ function orient(bone, y, hint) {
 const wp = (o, v = new V3()) => o.getWorldPosition(v);
 
 export class Soldier {
-  constructor(type, weaponKey, theme = 'solstice') {
+  constructor(type, weaponKey, theme = 'solstice', cache=new Map()) {
     const base = LOOKS[type] || LOOKS.guard;
-    const L = theme === 'matrix'
-      ? { ...base, camo: true, cloth: type === 'elite' ? 0x181b1e : 0x22262b, pants: 0x15181b, gear: 0x121417, helmet: true, vest: true, lightVest: type === 'guard', iff: 0xff2218 }
-      : base;
+    const police=theme==='solstice',agent=!police&&type==='guard',cyborg=!police&&!agent;
+    this.agent=agent;
+    const L={...base,camo:false,cloth:police?0x172842:agent?0x15161a:0x20262b,
+      pants:police?0x132036:0x111419,gear:0x111317,helmet:cyborg,vest:cyborg,lightVest:false,iff:0xff1622};
     const T = tex();
     this.root = new THREE.Group(); this.b = {}; const bones = [];
     for (const [n, p, pos] of BONES) { const b = new THREE.Bone(); b.name = n; b.position.set(...pos); this.b[n] = b; bones.push(b); (p ? this.b[p] : this.root).add(b); }
     this.root.updateMatrixWorld(true);
     // ---- 零件：在骨骼局部坐标里摆，合并时按骨骼写入蒙皮权重 ----
-    const lists = { camo: [], cloth: [], vest: [], hard: [], emissive: [] };
+    const lists = { camo: [], cloth: [], vest: [], hard: [], chrome: [], emissive: [] };
+    // 同局同造型共享只读蒙皮几何，每人独立骨架、动画与受击材质
+    const id=theme+':'+type+':'+weaponKey;
+    const G=gunGeometry(weaponKey,theme);this.meta=G.meta;
+    const reuse=cache.get(id),geometry=reuse||{};
+    if(!reuse){
     const RB = (w, h, d, r = 0.02) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
     const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 3, 10);
     const add = (bone, geo, kind, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, blend = 0) => {
@@ -112,12 +118,13 @@ export class Soldier {
     for (const s of [1, -1]) {
       const hip = s > 0 ? 'hipL' : 'hipR', kn = s > 0 ? 'knL' : 'knR', ft = s > 0 ? 'ftL' : 'ftR';
       add(hip, cap(0.092, 0.34), 'camo', L.pants, 0, -0.21, 0, 0, 0, 0, 1, 1, 1.05, 0.1);
-      add(hip, RB(0.055, 0.14, 0.125, 0.018), 'cloth', L.gear, s * 0.078, -0.22, 0.0); // 大腿侧袋/快拔腿板
-      if (s < 0) add(hip, RB(0.045, 0.11, 0.08, 0.015), 'hard', 0x16171b, -0.095, -0.21, 0.015); // 右腿枪套
+      if(cyborg)add(hip, RB(0.055, 0.14, 0.125, 0.018), 'cloth', L.gear, s * 0.078, -0.22, 0.0); // 大腿侧袋/快拔腿板
+      if (cyborg && s < 0) add(hip, RB(0.045, 0.11, 0.08, 0.015), 'hard', 0x16171b, -0.095, -0.21, 0.015); // 右腿枪套
       add(kn, cap(0.072, 0.32), 'camo', L.pants, 0, -0.2, -0.008, 0, 0, 0, 1, 1, 1.1, 0.1);
-      add(kn, RB(0.115, 0.13, 0.045, 0.02), 'hard', L.gear, 0, -0.03, 0.072); // 护膝
+      if(cyborg)add(kn, RB(0.115, 0.13, 0.045, 0.02), 'hard', L.gear, 0, -0.03, 0.072); // 护膝
       add(ft, RB(0.108, 0.095, 0.27, 0.032), 'hard', 0x181513, 0, -0.03, 0.05);
       add(ft, RB(0.112, 0.025, 0.276, 0.01), 'hard', 0x0e0d0c, 0, -0.07, 0.05); // 战靴厚底
+      if(police)add(kn,Cy(.079,.24,12),'hard',0x171517,0,-.3,-.008);
       add(ft, cap(0.068, 0.1), 'cloth', 0x221c18, 0, 0.05, 0);
     }
     // 上身
@@ -141,8 +148,29 @@ export class Soldier {
       add('chest', RB(0.055, 0.012, 0.012, 0.004), 'emissive', L.iff, 0.11, 0.165, 0.168); // 前胸右肩侧 IFF 识别条
       if (L.accent) add('chest', RB(0.095, 0.042, 0.01, 0.005), 'cloth', L.accent, -0.1, 0.125, 0.168);
     }
-    if (!L.helmet) {
-      add('chest', RB(0.075, 0.045, 0.018, 0.008), 'hard', 0xc8a24a, 0.1, 0.12, 0.168); // 保安胸牌
+    if(!cyborg){
+      const gold=0xecc370;
+      add('chest',RB(.36,.28,.238,.04),'cloth',L.cloth,0,.043,0);
+      add('spine',RB(.32,.23,.217,.04),'cloth',L.cloth,0,.092,0);
+      for(const s of [-1,1]){
+        add('chest',RB(.065,.204,.016,.005),'cloth',police?0x213452:0x23252a,s*.063,.095,.126,0,0,-s*.44);
+        add('head',RB(.043,.008,.01,.003),'cloth',0x1d1916,s*.045,.116,.11);
+      }
+      add('head',RB(.058,.006,.008,.002),'cloth',0x653d35,0,.054,.107);
+      if(police){
+        for(const s of [-1,1]){
+          for(let j=0;j<3;j++)add('chest',Cy(.012,.009,10),'hard',gold,s*.076,.091-j*.078,.133,Math.PI/2);
+          for(let j=0;j<2;j++)add('spine',Cy(.011,.009,10),'hard',gold,s*.076,.125-j*.066,.113,Math.PI/2);
+          add('chest',RB(.099,.017,.066,.005),'hard',gold,s*.142,.202,0);
+        }
+        add('pelvis',RB(.365,.065,.247,.017),'hard',0x100e0d,0,.065,0);
+        add('pelvis',RB(.078,.05,.016,.004),'hard',gold,0,.065,.13);
+      }else{
+        add('chest',new THREE.CylinderGeometry(.088,.012,.2,3),'cloth',0xf3f4f3,0,.11,.129,0,Math.PI,0,1,1,.12);
+        add('chest',RB(.035,.18,.014,.006),'cloth',0x060609,0,.101,.148);
+        add('chest',RB(.044,.04,.019,.005),'cloth',0x101115,0,.185,.15,0,0,.785);
+        add('pelvis',RB(.355,.18,.244,.034),'cloth',L.cloth,0,.007,0);
+      }
     }
     add('neck', cap(0.058, 0.07), 'cloth', L.helmet ? 0x1a1a1a : L.skin, 0, 0.03, 0);
     if (!L.helmet) { // 脸：鼻子、耳朵、下巴、眉骨
@@ -163,14 +191,32 @@ export class Soldier {
       }
       add('head', RB(0.085, 0.016, 0.016, 0.005), 'emissive', L.iff, 0, 0.175, -0.142); // 头盔后脑 IFF 发光条
       add('head', RB(0.17, 0.052, 0.04, 0.02), 'hard', 0x0a0c0e, 0, 0.115, 0.1); // 战术护目镜
-      for (const s of [1, -1]) add('head', RB(0.032, 0.014, 0.014, 0.004), 'emissive', L.iff, s * 0.036, 0.118, 0.122); // 双目夜视/战术红眸发光镜片
+      add('head', RB(.209,.023,.024,.009),'emissive',L.iff,0,.119,.123);
+    } else if(police){
+      add('head',Cy(.114,.055,20),'hard',0x101114,0,.181,0);
+      add('head',new THREE.CylinderGeometry(.15,.115,.064,20),'cloth',0x172945,0,.224,0,-.14);
+      add('head',Cy(.116,.007,20),'hard',0xebbf62,0,.175,0);
+      add('head',Cy(.106,.011,18),'hard',0x121011,0,.161,.087,.11,0,0,1,1,.79);
+      add('head',Cy(.026,.012,8),'hard',0xffcc66,0,.206,.132,Math.PI/2);
     } else {
-      add('head', Cy(0.115, 0.07, 18), 'cloth', L.gear, 0, 0.19, 0); add('head', RB(0.16, 0.012, 0.1, 0.005), 'cloth', L.gear, 0, 0.165, 0.1);
-      add('head', RB(0.13, 0.03, 0.03, 0.01), 'hard', 0x0b0b0b, 0, 0.115, 0.1); // 墨镜
+      add('head',RB(.21,.081,.217,.034),'cloth',0x201c1c,0,.183,-.011,-.14);
+      add('head',RB(.2,.014,.018,.004),'hard',0x080908,0,.123,.116);
+      for(const s of [-1,1]){
+        add('head',RB(.083,.052,.025,.012),'hard',0x070b0e,s*.05,.115,.12,0,s*.175);
+        add('head',RB(.009,.013,.126,.003),'hard',0x111111,s*.094,.128,.057);
+      }
     }
     // 手臂
     for (const s of [1, -1]) {
       const sh = s > 0 ? 'shL' : 'shR', el = s > 0 ? 'elL' : 'elR', ha = s > 0 ? 'haL' : 'haR';
+      if(cyborg&&s>0){
+        add(sh,cap(.074,.21),'chrome',0xc0ced9,0,-.146,0);
+        add(el,cap(.065,.18),'chrome',0xe8f4ff,0,-.127,0);
+        for(const y of [-.04,-.2])add(el,Cy(.069,.024,12),'hard',L.gear,0,y,0);
+        add(el,Cy(.077,.141,12),'hard',L.gear,0,0,0,0,0,Math.PI/2);
+        add(ha,RB(.062,.12,.086),'chrome',0xaab8c5,0,-.055,.01);
+        continue;
+      }
       add(sh, cap(0.068, 0.22), 'camo', L.cloth, 0, -0.14, 0, 0, 0, 0, 1, 1, 1, 0.08);
       add(sh, RB(0.125, 0.075, 0.125, 0.038), 'camo', L.cloth, 0, -0.01, 0);
       add(el, cap(0.056, 0.2), 'camo', L.cloth, 0, -0.12, 0, 0, 0, 0, 1, 1, 1, 0.08);
@@ -178,28 +224,45 @@ export class Soldier {
       add(ha, RB(0.052, 0.105, 0.085, 0.022), 'cloth', 0x1a1a1a, 0, -0.055, 0.01);
     }
     // 枪
-    const G = gunGeometry(weaponKey); this.meta = G.meta;
+
     { const g = G.geo.clone(), n = g.attributes.position.count, bi = bones.indexOf(this.b.gun); g.applyMatrix4(this.b.gun.matrixWorld);
       const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { si[i * 4] = bi; sw[i * 4] = 1; }
       g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); lists.hard.push(g); }
+    }
     // ---- 合并成蒙皮网格 ----
     this.skel = new THREE.Skeleton(bones);
     this.mats = {
-      camo: new THREE.MeshStandardMaterial({ map: T.camo, vertexColors: true, roughness: 0.9, normalMap: T.weave, normalScale: new THREE.Vector2(0.6, 0.6) }),
+      camo: new THREE.MeshStandardMaterial({ map: L.camo?T.camo:null, vertexColors: true, roughness: 0.9, normalMap: T.weave, normalScale: new THREE.Vector2(0.6, 0.6) }),
       cloth: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, normalMap: T.weave, normalScale: new THREE.Vector2(0.5, 0.5) }),
       vest: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, normalMap: T.molle, normalScale: new THREE.Vector2(1.1, 1.1) }),
+      chrome:new THREE.MeshStandardMaterial({vertexColors:true,metalness:.93,roughness:.17,envMapIntensity:2.5}),
       hard: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.45 }),
       emissive: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     };
-    for (const k of ['camo', 'cloth', 'vest', 'hard', 'emissive']) {
+    // 用已有法线给背光人物一层柔和轮廓，不增加场景光源
+    for(const mat of Object.values(this.mats)) if(mat.isMeshStandardMaterial){
+      mat.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+          float facing=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+          float rim=(1.-facing)*(1.-facing);
+          outgoingLight+=diffuseColor.rgb*(.28+.58*rim)+vec3(.034,.042,.049)*rim;
+          #include <opaque_fragment>`);
+      };
+    }
+    for (const k of ['camo', 'cloth', 'vest', 'hard', 'chrome', 'emissive']) {
+      if(!reuse){
       if (!lists[k].length) continue;
       const geo = mergeGeometries(lists[k]); lists[k].forEach(g => g.dispose());
       if (k === 'camo' || k === 'vest') { // 迷彩/MOLLE 贴图坐标：按表面朝向投影
         const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
         for (let i = 0; i < p.count; i++) { const ax = Math.abs(n.getX(i)) > Math.abs(n.getZ(i)); uv.setXY(i, ax ? p.getZ(i) : p.getX(i), p.getY(i)); }
       }
-      const m = new THREE.SkinnedMesh(geo, this.mats[k]); m.frustumCulled = false; this.root.add(m); m.bind(this.skel);
+      geometry[k]=geo;
+      }
+      if(!geometry[k])continue;
+      const m = new THREE.SkinnedMesh(geometry[k], this.mats[k]); m.frustumCulled = false; this.root.add(m); m.bind(this.skel);
     }
+    if(!reuse)cache.set(id,geometry);
     // 枪口火光
     this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 1.2) }));
     this.flash.position.set(0, (this.meta.sightH || 0.03) * 0.4, this.meta.muzzleU + 0.04); this.flash.visible = false; this.b.gun.add(this.flash);
@@ -232,7 +295,7 @@ export class Soldier {
     const stepBob = this.feet ? Math.max(this.feet[0].s, this.feet[1].s) : 0;
     B.pelvis.position.y = 0.98 - 0.3 * ck - Math.sin(Math.PI * stepBob) * 0.03 * Math.min(1, sp / 2);
     B.pelvis.rotation.set(0.1 * ck, 0, 0);
-    B.spine.rotation.set(Math.min(0.25, sp * 0.05) + 0.15 * ck + s.px * 0.6, 0, s.rx * 0.6);
+    B.spine.rotation.set(Math.min(this.agent ? .075 : .25, sp * 0.05) + 0.15 * ck + s.px * 0.6, 0, s.rx * 0.6);
     B.chest.rotation.set(-o.pitch * 0.35 * this.aimK + s.px * 0.5 + breathe, 0, s.rx * 0.5);
     B.neck.rotation.set(-o.pitch * 0.25 * this.aimK, 0, 0);
     B.head.rotation.set(-o.pitch * 0.25 * this.aimK - s.hx * 0.35 + (1 - this.aimK) * 0.12, Math.sin(this.t * 0.4) * 0.25 * (1 - this.aimK), 0);

@@ -1,5 +1,5 @@
-// 关卡生成：每局随机生成一层「至日酒店」。
-// 网格：0 地面 / 1 墙 / 2 高障碍（挡子弹挡视线）/ 3 低障碍（只挡走路）
+// 关卡生成：主厅固定，外围街区随机生成。
+// 网格：0 地面 / 1 墙 / 2 高障碍（挡子弹挡视线）/ 3 低障碍（路障另做高度检测）
 export const CELL = 2;      // 每格 2 米
 export const N = 46;        // 46×46 格
 export const WALL_H = 3.4;
@@ -25,7 +25,17 @@ const ROOM_TYPES = {
   lab: { name: '神经实验室', floor: 0x263232, hard: 3 },
 };
 
-export function generate(seed, theme = 'solstice') {
+export function generate(seed,theme='solstice'){
+  // 清障有时会拆掉主景。只重排轻量网格，验收后才创建 Three.js 对象。
+  for(let i=0;i<12;i++){
+    const layout=plan((seed+Math.imul(i,0x9e3779b9))|0,theme);
+    if(layout){layout.seed=seed;return layout;}
+  }
+  // 已验证的保底布局，避免异常随机序列导致无法进局
+  return plan(1,theme);
+}
+
+function plan(seed,theme){
   const isM = theme === 'matrix';
   const rng = mulberry(seed);
   const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
@@ -177,7 +187,9 @@ export function generate(seed, theme = 'solstice') {
     }
   }
   // 连通性保护：如果家具堵死了路，拆掉
-  fixConnectivity(g, props, containers, at);
+  if(!fixConnectivity(g,props,containers))return null;
+  const required=isM?['holo','robotarm','coolpod']:['rostrum','column','strongbox','barrier','antique','velvet'];
+  if(required.some(kind=>!props.some(p=>p.kind===kind)))return null;
 
   // --- 撤离点：选离外墙近、彼此远的几个地面格 ---
   const EX_NAMES = isM
@@ -188,13 +200,24 @@ export function generate(seed, theme = 'solstice') {
   let cand = floorCells.filter(c => edgeScore(c) < 7 && at(c.x + 1, c.y) === 0 && at(c.x, c.y + 1) === 0 && at(c.x + 1, c.y + 1) === 0);
   const outer=cand.filter(c=>c.x+1<bySize[0].x||c.y+1<bySize[0].y||c.x>=bySize[0].x+bySize[0].w||c.y>=bySize[0].y+bySize[0].h);
   if(outer.length>=12)cand=outer;
-  const rim=cand.filter(c=>c.x<=2||c.y<=2||c.x>=N-4||c.y>=N-4);
+  // 泊位必须面向实际外窗：沿墙外法线一直到边界都没有其他房间
+  const rim=isM?[]:cand.filter(c=>{
+    for(const [dx,dy] of [[0,1],[-1,0],[0,-1],[1,0]]){
+      const x=c.x+(dx>0?2:dx),y=c.y+(dy>0?2:dy);
+      let clear=true;
+      for(let j=0;j<N&&clear;j++)for(let i=0;i<2;i++){
+        if(at(x+dx*j+i*Math.abs(dy),y+dy*j+i*Math.abs(dx))!==1)clear=false;
+      }
+      if(clear){c.dockYaw=Math.atan2(dx,dy);return true;}
+    }
+    return false;
+  });
   if(!isM&&rim.length>=8) cand=rim;
   const extracts = [];
   for (let k = 0; k < 4 && cand.length; k++) {
     let best = null, bs = -1;
     for (let t = 0; t < 60; t++) { const c = cand[ri(0, cand.length - 1)]; let s = 99; for (const e of extracts) s = Math.min(s, Math.hypot(e.x - c.x, e.y - c.y)); if (s > bs) { bs = s; best = c; } }
-    extracts.push({ x: best.x + 1, y: best.y + 1, name: EX_NAMES[k], active: true });
+    extracts.push({ x: best.x + 1, y: best.y + 1, name: EX_NAMES[k], active: true,dockYaw:best.dockYaw });
   }
   // 只开放其中 2 个（另 2 个本局关闭）
   const offs = [...extracts].sort(() => rng() - 0.5).slice(0, Math.max(0, extracts.length - 2));
@@ -211,14 +234,14 @@ export function generate(seed, theme = 'solstice') {
   return { seed, theme, g, at, floorCol, floorHard, rooms, props, containers, extracts, spawn, floorCells, rng };
 }
 
-function fixConnectivity(g, props, containers, at) {
+function fixConnectivity(g, props, containers) {
   const seen = new Uint8Array(N * N); let start = -1;
   for (let i = 0; i < N * N; i++) if (g[i] === 0) { start = i; break; }
   const total = () => { let n = 0; for (let i = 0; i < N * N; i++) if (g[i] === 0) n++; return n; };
   for (let pass = 0; pass < 6; pass++) {
     seen.fill(0); const q = [start]; seen[start] = 1; let n = 1;
     while (q.length) { const i = q.pop(); const x = i % N, y = (i / N) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = (y + dy) * N + x + dx; if (!seen[j] && g[j] === 0) { seen[j] = 1; n++; q.push(j); } } }
-    if (n === total()) return;
+    if (n === total()) return true;
     // 找到与已连通区域相邻的家具，拆掉
     let removed = false;
     for (let k = props.length - 1; k >= 0; k--) {
@@ -232,7 +255,7 @@ function fixConnectivity(g, props, containers, at) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = (p.y + dy) * N + p.x + dx; if (g[j] === 0) { if (seen[j]) a = true; else b = true; } }
       if (a && b) { g[i] = 0; containers.splice(k, 1); removed = true; }
     }
-    if (!removed) return;
+    if (!removed) return false;
   }
 }
 

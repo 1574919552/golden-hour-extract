@@ -188,6 +188,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const WIN_F = `
+uniform vec2 docks[2];
 uniform float uTime, uRain, uLit, uFogK; uniform vec3 uTop, uHor, uHaze, uBld, uWin, uWin2, uAcc, uSunC, uSun;
 varying vec3 vW, vN, vT; varying vec2 vUv;
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -285,6 +286,22 @@ void main() {
     float fins=step(abs(p.x+.112),.018)*step(abs(p.y),.04);
     float cabin=step(abs(p.x-.015),.042)*step(abs(p.y+.032),.008);
     c=mix(c,vec3(.57,.48,.42)*(.91+p.y*9.+.06*cos(p.x*190.)),max(hull,max(fins,cabin))*.92);
+    // 停靠飞艇在窗外独立深度平面上投影，近窗移动时保持连续视差
+    for(int i=0;i<2;i++){
+      vec2 rel=vW.xz-docks[i];
+      if(dot(rel,rel)>81.)continue;
+      vec3 hit=vW+rd*(14./max(.05,-dot(rd,vN)));
+      vec2 q=vec2(dot(hit.xz-docks[i],vT.xz)-1.9,hit.y-4.1);
+      q.y-=q.x*.065;
+      float radius=length(q/vec2(8.2,1.94));
+      float skin=1.-smoothstep(.988,1.,radius);
+      float ribs=step(.955,fract(q.x*.74));
+      float shine=pow(max(0.,1.-abs(q.y-.58)*1.3),3.);
+      vec3 silver=vec3(.47,.45,.43)*(.74+q.y*.29+.08*cos(q.y*13.)-.36*ribs)+vec3(.94,.73,.46)*shine;
+      if(abs(q.x+6.6)<.75&&abs(q.y)<2.06)c=vec3(.26,.22,.21);
+      c=mix(c,silver,skin);
+      if(abs(q.x)<2.8&&abs(q.y+1.97)<.29)c=vec3(.13,.11,.08)+vec3(.99,.52,.18)*step(.38,fract(q.x*2.7))*step(abs(q.y+1.97),.095);
+    }
   }
   if (uRain > 0.5) {
     // 远处的雨丝
@@ -302,10 +319,11 @@ void main() {
   #include <colorspace_fragment>
 }`;
 const WINS = [];
-export function windowMat(theme = 'solstice') {
+export function windowMat(theme,extracts) {
   const p = PAL[theme] || PAL.solstice, v = a => new THREE.Vector3(...a);
   const m = new THREE.ShaderMaterial({
     uniforms: {
+      docks:{value:extracts.filter(e=>e.active).map(e=>new THREE.Vector2(e.x*CELL,e.y*CELL))},
       uTime: { value: 0 }, uRain: { value: p.rain }, uLit: { value: p.lit }, uFogK: { value: p.fog },
       uTop: { value: v(p.top) }, uHor: { value: v(p.hor) }, uHaze: { value: v(p.haze) }, uBld: { value: v(p.bld) },
       uWin: { value: v(p.win) }, uWin2: { value: v(p.win2) }, uAcc: { value: v(p.acc) }, uSunC: { value: v(p.sun) },

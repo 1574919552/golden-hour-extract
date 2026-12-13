@@ -114,6 +114,34 @@ export function gunMats() {
   return MATS;
 }
 
+// 两套表面独立缓存，仓库图标仍使用中性材质
+const finishes=new Map();
+function themed(theme){
+  const base=gunMats();
+  if(!theme)return base;
+  if(finishes.has(theme))return finishes.get(theme);
+  const old=theme==='solstice', M={...base,old};
+  const paint=(key,color,roughness)=>{
+    const mat=base[key].clone();mat.color.setHex(color);mat.roughness=roughness;
+    return mat;
+  };
+  M.cera=paint('cera',old?0x35404b:0x25292f,old?.38:.66);
+  if(old){M.cera.envMapIntensity=.33;M.cera.metalness=.64;M.cera.roughness=.59;}
+  M.steel=paint('steel',old?0x354352:0x272b30,old?.43:.62);
+  M.glove=paint('glove',old?0x804d34:0x555962,old?.47:.79);
+  M.gloveD=paint('gloveD',old?0x3e231a:0x1d2126,.48);
+  M.sleeve=paint('sleeve',old?0x352e2b:0x282e36,.89);
+  M.sleeve.map=null;
+  if(old){
+    M.edge=paint('edge',0x90714a,.43);
+    M.stip=M.stipTan=M.stipOdg=M.tan=M.odg=paint('wood',0xc77855,.42);
+  }else{
+    M.wood=M.tan=M.odg=M.poly;
+    M.stipTan=M.stipOdg=M.stip;
+  }
+  finishes.set(theme,M);return M;
+}
+
 // ---------- 几何工具 ----------
 // 侧面轮廓挤出：pts 为 [u, v] 点列，w 为厚度（沿 x），b 为倒角
 function P(pts, w, b = 0.0025, holes = null, seg = 6) {
@@ -273,6 +301,7 @@ function forearm(g, M, a, b, r) {
 }
 // 左手腕的圆形战术电子表：深色金属表壳 + 刻度表圈 + 镂空表带 + 发光青绿表盘
 function watch(g, M, a, b) {
+  if(M.old)return;
   const w = along(g, a, b, 0.11, new THREE.Group(), null);
   w.add(new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0055, 6, 18), M.rubber));
   for (const dz of [-0.008, 0.008]) { const s = new THREE.Mesh(new THREE.TorusGeometry(0.0335, 0.0022, 5, 16), M.rubber); s.position.z = dz; w.add(s); }
@@ -329,11 +358,15 @@ const BUILD = {
   p9(g, M, parts) {
     // 套筒：截面挤出（顶部两侧大倒角）+ 前后防滑槽 + 侧面刻线 + 抛壳窗 + 顶部减重窗
     const sl = part(g, 'slide', parts);
+    if(M.old){
+      mk(g,new THREE.TorusGeometry(.006,.0024,6,16),M.edge,0,.005,-.079,0,Math.PI/2);
+      mk(g,RB(.007,.017,.007,.002),M.steel,0,-.006,-.074,.44);
+    }
     mk(sl, XS([[-0.0113, -0.0098], [0.0113, -0.0098], [0.0113, 0.0105], [0.0074, 0.0193], [-0.0074, 0.0193], [-0.0113, 0.0105]], 0.19, 0.0012), M.cera, 0, 0, -0.064);
     mk(sl, XS([[-0.011, -0.0097], [0.011, -0.0097], [0.011, 0.0094], [0.0072, 0.0187], [-0.0072, 0.0187], [-0.011, 0.0094]], 0.004, 0.0008), M.edge, 0, 0, 0.124); // 套筒前端倒角面
     mk(sl, RB(0.0236, 0.026, 0.004, 0.0015), M.edge, 0, 0.004, -0.066);         // 尾板
     for (const x of [-1, 1]) {
-      for (let i = 0; i < 9; i++) mk(sl, Bx(0.0014, 0.019, 0.0017), M.bore, x * 0.0124, 0.0, -0.058 + i * 0.0042, 0.16);  // 后防滑槽
+      for (let i = 0; i < 9; i++) mk(sl, Bx(0.0014, 0.019, 0.0017), M.bore, x * 0.0124, 0.0, -0.058 + i * 0.0042, M.old?.47:.16);  // 后防滑槽
       for (let i = 0; i < 5; i++) mk(sl, Bx(0.0014, 0.016, 0.0017), M.bore, x * 0.0124, 0.001, 0.088 + i * 0.0042, -0.16); // 前防滑槽
       mk(sl, Bx(0.0012, 0.0009, 0.118), M.bore, x * 0.0125, 0.0072, 0.022);       // 侧面刻线
       mk(sl, Bx(0.0012, 0.0009, 0.03), M.bore, x * 0.0125, -0.006, 0.098);
@@ -386,7 +419,12 @@ const BUILD = {
 
   // 冲锋枪：紧凑机匣 + 管式红点
   vesper(g, M, parts) {
-    mk(g, P([[-0.13, -0.032], [0.17, -0.032], [0.176, -0.025], [0.176, 0.022], [0.166, 0.03], [-0.12, 0.03], [-0.13, 0.022]], 0.042, 0.004), M.cera);
+    if(M.old){
+      mk(g,C(.031,.307,28),M.cera,0,0,-.131);
+      for(const u of [-.132,-.104,.15])mk(g,C(.032,.006,24),M.edge,0,0,u);
+      for(let j=0;j<7;j++)for(const s of [-1,1])
+        mk(g,Bx(.003,.019,.005),M.bore,s*.024,0,.193+j*.015);
+    }else mk(g, P([[-0.13, -0.032], [0.17, -0.032], [0.176, -0.025], [0.176, 0.022], [0.166, 0.03], [-0.12, 0.03], [-0.13, 0.022]], 0.042, 0.004), M.cera);
     mk(g, P([[-0.08, -0.03], [0.032, -0.03], [0.032, -0.045], [-0.08, -0.045]], 0.036, 0.003), M.poly);
     mk(g, P([[-0.077, -0.04], [-0.03, -0.04], [-0.046, -0.135], [-0.095, -0.13], [-0.086, -0.07]], 0.03, 0.005), M.poly);
     guard(g, M, M.poly, -0.028, 0.03, -0.044, -0.07);
@@ -396,6 +434,11 @@ const BUILD = {
     mk(mag, Bx(0.028, 0.01, 0.055), M.poly, 0, -0.209, 0.079, 0.07);
     mk(g, C(0.024, 0.12, 8), M.poly, 0, -0.004, 0.176, 0, 0, Math.PI / 8);
     mk(g, C(0.008, 0.06), M.steel, 0, 0, 0.29); mk(g, C(0.012, 0.036), M.steel, 0, 0, 0.35); mk(g, C(0.0048, 0.002), M.bore, 0, 0, 0.386);
+    if(M.old){
+      mk(g,new THREE.TorusGeometry(.012,.002,6,24),M.steel,0,.065,-.061);
+      mk(g,Bx(.008,.025,.009),M.edge,0,.043,-.061);
+      mk(g,Bx(.003,.04,.004),M.steel,0,.044,.276);
+    }else{
     rail(g, M, -0.11, 0.165, 0.03);
     // 管式红点：开口镜筒 + 前镜片 + 红点 + 折叠机械照门 + 侧面刻字铭牌
     mk(g, Bx(0.018, 0.016, 0.03), M.alum, 0, 0.047, 0.025);
@@ -405,6 +448,8 @@ const BUILD = {
     const lens = mk(g, C(0.0148, 0.001, 28), M.clear, 0, 0.065, 0.05); lens.userData.keep = true;
     const dot = mk(g, new THREE.SphereGeometry(0.0007, 8, 6), M.dot, 0, 0.065, 0.049); dot.userData.keep = true;
     buis(g, M, -0.088, 0.037);
+    mk(g,new THREE.TorusGeometry(.0036,.00023,5,24),M.dot,0,.065,.048);
+    }
     for (const s of [-0.0215, 0.0215]) { pin(g, M, s, -0.018, -0.015); pin(g, M, s, -0.018, 0.045); }
     for (const y of [0.012, -0.02]) mk(g, C(0.005, 0.19), M.alum, 0, y, -0.31);
     mk(g, P([[-0.335, -0.068], [-0.31, -0.068], [-0.31, 0.034], [-0.335, 0.034]], 0.034, 0.004), M.rubber);
@@ -421,7 +466,7 @@ const BUILD = {
     mk(g, RB(0.003, 0.005, 0.016, 0.0012), M.steel, -0.019, -0.036, -0.03, 0.3);
     for (let i = 0; i < 3; i++) mk(g, Bx(0.0008, 0.0016, 0.0016), M.edge, -0.0186, -0.031, -0.041 + i * 0.008);
     stipple(g, M, [[-0.042, -0.05], [-0.052, -0.12], [-0.088, -0.116], [-0.08, -0.064]], 0.0155);
-    mlokRail(g, M, 0.024, -0.004, 0.19, 4, 0.027, 0.016);
+    if(!M.old)mlokRail(g, M, 0.024, -0.004, 0.19, 4, 0.027, 0.016);
     mk(g, C(0.0123, 0.002), M.bore, 0, 0, 0.352);
     for (const rz of [0, Math.PI / 2]) mk(g, Bx(0.0255, 0.0024, 0.018), M.bore, 0, 0, 0.377, 0, 0, rz);
     for (let i = 0; i < 5; i++) mk(mag, C(0.0018, 0.003, 8), M.bore, 0.0135, -0.082 - i * 0.025, 0.07 + 0.0125 * (0.024 + i * 0.025) / 0.148, 0, Math.PI / 2);
@@ -443,9 +488,14 @@ const BUILD = {
     mk(g, C(0.015, 0.17), M.alum, 0, 0.004, -0.27);
     mk(g, P([[-0.355, -0.074], [-0.31, -0.074], [-0.2, -0.022], [-0.17, -0.02], [-0.17, 0.028], [-0.2, 0.034], [-0.355, 0.04]], 0.04, 0.005), M.tan);
     mk(g, Bx(0.042, 0.118, 0.012), M.rubber, 0, -0.017, -0.36);
+    if(M.old){
+      mk(g,C(.027,.3,18),M.wood,0,.002,.125);
+      for(const u of [.13,.4])mk(g,C(.028,.009,18),M.edge,0,.002,u);
+    }else{
     mk(g, C(0.025, 0.3, 8), M.alum, 0, 0.002, 0.125, 0, 0, Math.PI / 8);
     mlokRail(g, M, 0.025, 0.002, 0.15, 6, 0.046, 0.024);
     rail(g, M, -0.1, 0.125, 0.03); rail(g, M, 0.13, 0.42, 0.024);
+    }
     mk(g, C(0.0085, 0.08), M.steel, 0, 0, 0.42);
     // 鸟笼消焰器（消音器改成配件了）+ 前折叠准星 + 加宽 T 型拉机柄
     mk(g, C(0.0105, 0.05, 12), M.steel, 0, 0, 0.50);
@@ -460,6 +510,11 @@ const BUILD = {
     for (const s of [-0.0145, 0.0145]) { pin(g, M, s, -0.014, -0.085); pin(g, M, s, -0.014, 0.025); pin(g, M, s, -0.026, -0.025); pin(g, M, s, -0.026, 0.005); }
     mk(g, RB(0.004, 0.008, 0.022, 0.0015), M.steel, -0.0155, -0.022, -0.055, 0.3);
     mk(g, RB(0.004, 0.016, 0.01, 0.0015), M.steel, -0.0155, -0.008, 0.015);
+    if(M.old){
+      mk(g,new THREE.TorusGeometry(.011,.0023,6,24),M.steel,0,.074,-.068);
+      mk(g,RB(.018,.035,.01,.002),M.cera,0,.046,-.068);
+      mk(g,Bx(.003,.04,.006),M.steel,0,.054,.4);
+    }else{
     // 全息瞄具：斜切梯形护罩 + 激光刻字铭牌 + 黄色警示标 + 锁紧旋钮 + 折叠照门 + 前窗 + 光环十字
     mk(g, P([[-0.022, 0.036], [0.078, 0.036], [0.076, 0.054], [-0.02, 0.054]], 0.045, 0.003), M.alum);
     for (const x of [-0.019, 0.019]) mk(g, P([[0.002, 0.052], [0.062, 0.052], [0.055, 0.1], [0.01, 0.1]], 0.005, 0.002), M.alum, x);
@@ -472,6 +527,7 @@ const BUILD = {
     const win = mk(g, Bx(0.033, 0.042, 0.002), M.clear, 0, 0.074, 0.056); win.userData.keep = true;
     const ring = mk(g, new THREE.TorusGeometry(0.0045, 0.00035, 6, 32), M.dot, 0, 0.074, 0.055); ring.userData.keep = true;
     const dot = mk(g, new THREE.SphereGeometry(0.0006, 6, 4), M.dot, 0, 0.074, 0.055); dot.userData.keep = true;
+    }
     // 细节：上机匣倒角高光、上下机匣分缝、前推辅助、防尘盖铰链、快慢机标记、刻印、颗粒握把、城堡螺母、枪托刻线与挂点、消音器滚花、弹匣底板
     hiEdge(g, M, 0.0136, 0.0302, -0.098, 0.122);
     etch(g, M, 0.0152, -0.0062, -0.09, 0.108, 0.0011); etch(g, M, 0.0152, 0.022, -0.095, 0.12);
@@ -535,9 +591,12 @@ const BUILD = {
     const mag = part(g, 'mag', parts);
     mk(mag, P(magPts(0.11, 0.046, -0.07, 0.13, 0.016), 0.028, 0.003), M.steel);
     mk(mag, Bx(0.032, 0.01, 0.072), M.poly, 0, -0.2, 0.094);
+    if(M.old)mk(g,C(.029,.36,18),M.wood,0,.003,.14);
+    else{
     mk(g, C(0.028, 0.36, 8), M.alum, 0, 0.003, 0.14, 0, 0, Math.PI / 8);
     mlokRail(g, M, 0.028, 0.003, 0.17, 6, 0.05, 0.026);
     rail(g, M, -0.115, 0.14, 0.034); rail(g, M, 0.145, 0.49, 0.029);
+    }
     mk(g, C(0.0095, 0.12), M.steel, 0, 0, 0.5);
     mk(g, C(0.015, 0.065), M.steel, 0, 0, 0.62);
     for (let i = 0; i < 3; i++) for (const x of [-0.0152, 0.0152]) mk(g, Bx(0.003, 0.016, 0.009), M.bore, x, 0, 0.634 + i * 0.016);
@@ -580,9 +639,10 @@ const BUILD = {
 // 生成一把枪（含手臂）。返回 { group, meta, parts }
 // 敌人手里的枪：同一套模型，不带手臂，所有零件合成一个几何体，材质颜色写进顶点色（一次绘制）
 const GEO = {};
-export function gunGeometry(key) {
-  if (GEO[key]) return GEO[key];
-  const M = gunMats(), g = new THREE.Group(), meta = BUILD[key](g, M, {});
+export function gunGeometry(key,theme) {
+  const id=theme+':'+key;
+  if (GEO[id]) return GEO[id];
+  const M = themed(theme), g = new THREE.Group(), meta = BUILD[key](g, M, {});
   g.updateMatrixWorld(true);
   const gs = [];
   g.traverse(o => {
@@ -596,7 +656,7 @@ export function gunGeometry(key) {
   });
   const geo = mergeGeometries(gs); gs.forEach(x => x.dispose());
   geo.rotateY(Math.PI); // 敌人朝 +z，枪口也朝 +z：此后零件坐标 (x, v, u)
-  return (GEO[key] = { geo, meta });
+  return (GEO[id] = { geo, meta });
 }
 
 // ---------- 配件外观：消音器/制退器、握把、扩容弹匣、枪托 ----------
@@ -649,8 +709,8 @@ export function buildGunModel(key) {
   return g;
 }
 
-export function buildGun(key, mods = null) {
-  const M = gunMats();
+export function buildGun(key, mods = null,theme) {
+  const M = themed(theme);
   const g = new THREE.Group(), parts = {};
   const meta = BUILD[key](g, M, parts);
   addMods(g, M, meta, parts, mods, key);
