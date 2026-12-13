@@ -132,7 +132,7 @@ function plan(seed,theme){
     set(x,y,tall?2:3); props.push({x,y,kind,face,tall});
   };
   for (const r of rooms) {
-    const edge = freeEdge(r);
+    const edge = freeEdge(r).filter(c=>r.type!=='lobby'||(c.y>r.y+1&&c.x!==r.x));
     const nC = Math.min(CONT[r.type].length, 1 + Math.floor(r.w * r.h / 22));
     for (let i = 0; i < nC; i++) { const c = take(edge); if (!c) break; set(c.x, c.y, 3); containers.push({ x: c.x, y: c.y, face: c.face, kind: CONT[r.type][i % CONT[r.type].length], room: r.id }); }
     const cx=Math.floor(r.cx);
@@ -146,6 +146,7 @@ function plan(seed,theme){
     if (r.type==='lobby') {
       // 两侧座席留出中央通道，边缘保留横向通路
       place(cx,r.y+1,'rostrum');
+      for(let offset=-2;offset<=2;offset++)place(cx+offset,r.y,'stage');
       for(const s of [-1,1]){
         const side=cx+s*Math.floor((r.w-2)/2);
         for(const row of [1,5,9,12]) place(side,r.y+row,'column',0,true);

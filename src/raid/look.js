@@ -161,6 +161,19 @@ export function bakeFloorAO(map) {
   const s = px / CELL;
   for (const b of map.colliders || []) if (b.y1 > 0.25) x.fillRect(b.x0 * s - 1, b.z0 * s - 1, (b.x1 - b.x0) * s + 2, (b.z1 - b.z0) * s + 2);
   x.filter = 'none';
+  if(map.theme==='solstice'){
+    // 预烘西窗透光、檐下暗部和椅排软影，复用地面遮蔽图
+    const hall=map.rooms[0],w=hall.w*px,h=hall.h*px;
+    const light=x.getImageData(hall.x*px,hall.y*px,w,h);
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const u=i/s,v=j/s,idx=4*(i+j*w);
+      const lane=Math.abs((v-u*.31+8)%8-4);
+      const sun=Math.min(1,Math.max(0,2.4-lane))*Math.max(0,1-u/23);
+      const base=.62+.17*Math.min(1,(w-i)/12);
+      light.data[idx]*=base+.43*sun;
+    }
+    x.putImageData(light,hall.x*px,hall.y*px);
+  }
   // 墙内本身全黑没关系（看不到），只用到地面那一侧的渐变
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   if (LU.tAO.value) LU.tAO.value.dispose();
@@ -193,6 +206,11 @@ uniform float uTime, uRain, uLit, uFogK; uniform vec3 uTop, uHor, uHaze, uBld, u
 varying vec3 vW, vN, vT; varying vec2 vUv;
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float skyNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);
+}
 vec3 sky(vec3 d) {
   float h = d.y;
   vec3 c = h > 0.0 ? mix(uHor, uTop, smoothstep(0.0, 0.45, h)) : mix(uHor * 0.6, uHaze * 0.35, smoothstep(0.0, -0.3, h));
@@ -281,6 +299,10 @@ void main() {
     vec2 p=vec2(dot(rd,vT),rd.y)/max(.15,dot(rd,-vN));
     p.x=mod(p.x-uTime*.012+1.,2.)-1.;
     p.y-=.113;
+    if(vW.z<4.05&&vW.x>34.&&vW.x<56.){
+      p.x=mod(dot(rd,vT)/max(.15,dot(rd,-vN))-uTime*.012+1.,2.)-1.;
+      p*=1.53;
+    }
     float d=length(p/vec2(.132,.033));
     float hull=1.-smoothstep(.97,1.04,d);
     float fins=step(abs(p.x+.112),.018)*step(abs(p.y),.04);
@@ -314,6 +336,13 @@ void main() {
   // 玻璃本身：边缘略暗、微弱反光
   float edge = smoothstep(0.0, 0.03, uv.x) * smoothstep(1.0, 0.97, uv.x) * smoothstep(0.0, 0.03, uv.y) * smoothstep(1.0, 0.97, uv.y);
   c *= mix(0.55, 1.0, edge);
+  if(uRain<.5 && vW.z<32.01 && vW.x>33.99 && vW.x<56.01 && (vW.z<4.05||vW.x<34.24)){
+    // 曝光压缩保留落日云层与楼群的区别
+    vec2 weather=rd.xz/max(rd.y+.18,.15)*vec2(3.4,6.2);
+    float mist=.6*skyNoise(weather)+.28*skyNoise(weather*2.7)+.12*skyNoise(weather*6.1);
+    float cloud=smoothstep(.04,.31,rd.y)*smoothstep(.41,.74,mist)*.225;
+    c=vec3(.87,.75,.66)*max(c+cloud,vec3(.0))/(vec3(1.)+max(c,vec3(0.))*.61);
+  }
   c += uHaze * 0.04 * pow(clamp(1.0 - abs(dot(rd, vN)), 0.0, 1.0), 3.0);
   gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(8.0)), 1.0);
   #include <colorspace_fragment>

@@ -148,9 +148,24 @@ export function buildScene(map, renderer) {
   const winMat = windowMat(theme,map.extracts);
   const winGeo = new THREE.PlaneGeometry(CELL, WALL_H - 0.75);
   const wins = [], beams = [], mullions = [], extWinSet = new Set();
+  // 西翼内院，门洞上方只做高窗，保留原有通路
+  if(!isM)for(let y=hall.y;y<hall.y+hall.h;y++){
+    const sill=map.at(hall.x-1,y)===1?.71:WALL_H+.28;
+    const window=new THREE.Object3D();
+    window.position.set(x0+.21,(7.98+sill)/2,(y+.5)*CELL);
+    window.rotation.y=Math.PI/2;window.scale.y=(7.98-sill)/(WALL_H-.75);
+    window.updateMatrix();wins.push(window.matrix);
+    if((y-hall.y)%4===2){
+      const shaft=new THREE.Object3D();
+      shaft.position.set(x0+5,3.8,(y+.5)*CELL+1.5);
+      shaft.rotation.set(0,-.28,-.96);shaft.scale.set(1.4,2.9,1);
+      shaft.updateMatrix();beams.push(shaft.matrix);
+    }
+  }
   for (const [x, y] of wallCells) {
     for (const [dx, dy, ry] of [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]]) {
       if (!isFloor(x + dx, y + dy) || !exterior(x - dx, y - dy, -dx, -dy)) continue;
+      if(!isM&&x===hall.x-1&&dx===1&&y>=hall.y&&y<hall.y+hall.h)continue;
       extWinSet.add(y * N + x);
       const o = new THREE.Object3D(); o.position.set((x + 0.5 + dx * 0.502) * CELL, 0.4 + (WALL_H - 0.75) / 2, (y + 0.5 + dy * 0.502) * CELL); o.rotation.y = ry;
       if(y===hall.y-1&&dy===1&&x>=hall.x&&x<hall.x+hall.w){
@@ -233,8 +248,22 @@ export function buildScene(map, renderer) {
     scene.add(bm);
   }
 
+  if(!isM){
+    // 在大厅内平滑过渡到暖雾，离开后恢复楼层原有的雾距
+    const base=scene.fog.color.clone(),sunlit=new THREE.Color(0xb78a60);
+    scene.onBeforeRender=(_renderer,_scene,camera)=>{
+      const p=camera.position;
+      const weight=THREE.MathUtils.smoothstep(Math.min(p.x-x0,x1-p.x,p.z-z0,z1-p.z),0,3);
+      scene.fog.color.copy(base).lerp(sunlit,weight);
+      scene.fog.near=18-15*weight;scene.fog.far=74-10*weight;
+    };
+  }
   // ---------- 天花板灯 ----------
   for (const r of map.rooms) {
+    if(r.type==='lobby'){
+      for(const z of [7,15,23,29])anchors.push({x:r.cx*CELL,y:4.3,z,c:0xffddaa,i:6,d:14,k:1.55});
+      continue;
+    }
     const n = Math.max(1, Math.floor(r.w * r.h / 30));
     for (let i = 0; i < n; i++) {
       const x = (r.x + r.w * (i + 0.5) / n) * CELL, z = (r.y + r.h / 2) * CELL;
@@ -249,7 +278,7 @@ export function buildScene(map, renderer) {
   const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); return b; };
   const propRoot = new THREE.Group();
   for (const p of map.props) {
-    const grp = new THREE.Group(); (PROPS[p.kind] || PROPS.table)(grp, M, theme);
+    const grp = new THREE.Group(); (PROPS[p.kind] || PROPS.table)(grp, M, theme,p);
     const px = (p.x + 0.5) * CELL, pz = (p.y + 0.5) * CELL;
     grp.position.set(px, 0, pz); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][p.face] ?? 0;
     grp.updateMatrixWorld(true);

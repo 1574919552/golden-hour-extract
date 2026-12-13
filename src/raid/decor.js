@@ -1,5 +1,6 @@
 // 场景美术：程序化纹理（人字拼木地板、大理石、地毯、瓷砖、墙纸护墙板、藻井天花）、窗外 3D 城市、灯具、家具。
 // 全部用代码画，没有图片或模型文件。
+import { salon, fittings, aisle } from './auction.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -384,6 +385,7 @@ export function propMats() {
     glass: glassLook(S({ color: 0xbfe8ff, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0.3 })),
     shade: glow(2.2, 1.45, 0.8), bulb: glow(3.6, 2.6, 1.6), led: glow(2.1, 1.4, 0.85), cyanLed: glow(0.45, 2.05, 1.95), whiteLed: glow(1.85, 2.15, 2.2), back: glow(1.1, 0.62, 0.32), candle: glow(3, 1.6, 0.6), screen: glow(0.4, 1.4, 2.6),
   };
+  Object.assign(PM,fittings(PM));
   return PM;
 }
 
@@ -461,33 +463,70 @@ export const PROPS = {
       }
     }
   },
-  velvet(g,M){
+  velvet(g,M,theme,p){
     for(const x of [-.61,0,.61]){
-      add(g,B(.55,.12,.49),M.fabric,x,.47);
-      add(g,B(.52,.56,.09),M.fabric,x,.77,.23,-.09);
-      add(g,Cy(.26,.09,12),M.fabric,x,1.04,.255,Math.PI/2,0,0,1,1,.48);
-      for(const s of [-1,1]) for(const t of [-1,1])
-        add(g,B(.042,.44,.042),M.wood,x+s*.212,.22,t*.2);
-      add(g,B(.53,.02,.51),M.brass,x,.405);
+      const seat=sub(g,x,0,Math.sin(p.y*8+x)*.052);
+      add(seat,B(.53,.12,.48),M.velvet,0,.46);
+      // 单片弧顶椅背，边缘露出一圈包边
+      const shape=new THREE.Shape();
+      shape.moveTo(-.235,.46);shape.lineTo(-.27,.984);
+      shape.bezierCurveTo(-.27,1.14,.27,1.14,.27,.984);shape.lineTo(.235,.46);
+      shape.closePath();
+      add(seat,new THREE.ExtrudeGeometry(shape,{depth:.062,bevelEnabled:true,bevelSegments:1,bevelThickness:.017,bevelSize:.014,curveSegments:7}),M.velvet,0,0,.18,.093);
+      for(const s of [-1,1]) for(const t of [-1,1]){
+        add(seat,B(.038,.43,.042),M.wood,s*.204,.217,t*.19,-t*.07);
+        add(seat,B(.041,.045,.045),M.gilding,s*.204,.031,t*.203);
+      }
+      add(seat,B(.54,.043,.5),M.wood,0,.392);
+      for(const t of [-1,1])add(seat,B(.012,.43,.02),M.gilding,t*.247,.702,.33,0,0,-t*.06);
+      if((p.x+p.y)%5===0&&x===0){
+        add(seat,B(.2,.013,.26),M.cream,0,.53,0,0,.36);
+        add(seat,new THREE.PlaneGeometry(.17,.085),M.label,0,.54,0,-Math.PI/2,0,.36);
+      }
     }
   },
-  rostrum(g,M){
-    add(g,B(1.95,.16,1.8),M.wood,0,.08);
-    for(const [w,y,h] of [[.88,.21,.1],[.56,.68,.86],[.92,1.14,.085]])
-      add(g,B(w,h,w*.66),M.brass,0,y);
-    add(g,B(.48,.78,.39),M.onyx,0,.68);
-    for(let i=-5;i<=5;i++)add(g,B(.012,.33,.02),M.brass,.18*Math.sin(i*.26),.64+.18*Math.cos(i*.26),.21,0,0,-i*.26);
+  stage(g,M){
+    add(g,B(1.999,.22,1.98),M.wood,0,.11);
   },
-  antique(g,M){
+  rostrum(g,M){
+    for(const [w,h,d,mat] of [[1.98,.16,1.94,M.onyx],[1.84,.32,1.62,M.wood],[1.65,.47,1.31,M.onyx]]){
+      add(g,B(w,h,d),mat,0,h/2);
+      add(g,B(w,.018,d+.012),M.gilding,0,h-.024);
+    }
+    for(const [w,y,h] of [[.98,.54,.15],[.71,1,.9],[1.25,1.52,.14]])
+      add(g,B(w,h,w*.66),M.gilding,0,y);
+    add(g,B(.6,.81,.51),M.wood,0,1.03);
+    for(let i=-6;i<=6;i++)add(g,B(.016,.32,.022),M.gilding,.23*Math.sin(i*.22),.84+.23*Math.cos(i*.22),.268,0,0,-i*.22);
+    add(g,B(.54,.038,.34),M.cream,-.17,1.61);
+    add(g,Cy(.056,.18,12),M.wood,.39,1.656,0,0,0,Math.PI/2);
+    add(g,Cy(.016,.31,8),M.wood,.39,1.655,.14,Math.PI/2);
+    add(g,Cy(.017,.38,8),M.black,-.44,1.765,0,-.32);
+    add(g,Cy(.047,.14,10),M.gilding,-.44,1.945,-.06,Math.PI/2);
+  },
+  antique(g,M,theme,p){
     add(g,B(1.25,.78,.72),M.onyx,0,.39);
-    add(g,B(.32,.09,.024),M.brass,0,.63,.37);
+    const lot=(p.x+p.y)%3,plate=new THREE.PlaneGeometry(.41,.102);
+    const uv=plate.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setY(i,(2-lot+uv.getY(i))/3);
+    add(g,plate,M.catalog,0,.63,.368);
     add(g,B(1.2,.95,.68),M.glass,0,1.28);
-    for(const y of [.8,1.76])add(g,B(1.27,.045,.73),M.brass,0,y);
+    for(const y of [.08,.8,1.76])add(g,B(1.27,.045,.73),M.gilding,0,y);
     add(g,B(.95,.025,.45),M.shade,0,1.72);
-    for(const x of [-.6,.6])for(const z of [-.34,.34])add(g,B(.018,.96,.018),M.brass,x,1.28,z);
-    add(g,Lt([[.12,0],[.09,.06],[.16,.22],[.14,.32],[.052,.41],[.08,.53]],16),M.white,-.32,.82);
-    for(const y of [.89,1])add(g,B(.32,.09,.22),y<1?M.red:M.brass,.25,y,.1);
-    add(g,Cy(.047,.69,10),M.cream,.14,.88,-.17,0,0,Math.PI/2);
+    for(const x of [-.6,.6])for(const z of [-.34,.34])add(g,B(.018,.96,.018),M.gilding,x,1.28,z);
+    add(g,B(1.12,.042,.65),M.brocade,0,.844);
+    if(lot===0){
+      add(g,Lt([[.12,0],[.09,.06],[.195,.24],[.18,.36],[.053,.52],[.081,.65]],24),M.enamel,0,.866);
+      for(const [r,y] of [[.123,.88],[.194,1.21],[.081,1.52]])add(g,Cy(r,.024,24),M.gilding,0,y);
+    }else if(lot===1){
+      add(g,B(.52,.14,.4),M.wood,0,.943);
+      add(g,B(.52,.38,.07),M.velvet,0,1.175,-.21,-.23);
+      add(g,new THREE.TorusGeometry(.144,.018,6,24),M.gilding,0,1.185,-.16,-.23);
+      add(g,new THREE.OctahedronGeometry(.073),M.bottleG,0,1.06,-.063);
+    }else{
+      add(g,B(.52,.64,.035),M.cream,0,1.17,0,-.41);
+      for(const s of [-1,1])add(g,Cy(.042,.68,10),M.wood,0,1.17+s*.296,-s*.13,0,0,Math.PI/2);
+      add(g,new THREE.PlaneGeometry(.45,.225),M.label,0,1.19,.024,-.41);
+    }
   },
   barrier(g,M){
     for(const x of [-.59,.59])for(const s of [-1,1]) add(g,B(.09,1.07,.08),M.oak,x,.5,s*.16,s*-.34);
@@ -693,6 +732,7 @@ export const PROPS = {
 function grandHall(root,M,r){
   const g=sub(root,r.cx*CELL,r.cy*CELL,0), a=r.w*CELL/2,b=r.h*CELL/2,H=r.ceiling;
   const neo=r.type==='dome', trim=neo?M.darkMetal:M.brass, panel=neo?M.black:M.wood, light=neo?M.cyanLed:M.led;
+  if(!neo){salon(g,M,a,b,H);return;}
   const fill=H-WALL_H;
   add(g,B(a*2,fill,.14),panel,0,H-fill/2,b-.07);
   for(const s of [-1,1]){
@@ -726,25 +766,6 @@ function grandHall(root,M,r){
       for(const z of [-12.5,12.5])add(g,B(2.1,.04,.06),light,s*3.55,H-.84,z,0,s*z*.05);
     }
     return;
-  }
-  for(const s of [-1,1]){
-    for(let i=0;i<10;i++)add(g,Cy(.26,H-.5,8,.35),M.fabric,s*(a-.36-i*.29),H/2,-b+.55+Math.sin(i)*.12);
-    for(let j=0;j<5;j++){
-      const x=s*(4.4-j*.37);
-      add(g,B(.08,1.12,.09),trim,x,H-1.1-j*.25,-b+.26);
-      add(g,B(.82,.08,.09),trim,x,H-1.62-j*.25,-b+.26);
-    }
-  }
-  add(g,B(5.6,.24,1.6),M.onyx,0,.12,-b+1);
-  add(g,B(5.6,.04,1.62),trim,0,.23,-b+1);
-  for(const z of [-8,0,8]){
-    add(g,Cy(.055,3,8),trim,0,H-1.5,z);
-    for(let j=0;j<5;j++){
-      const rad=1.48-j*.28,y=H-2.5-j*.35;
-      add(g,Cy(rad,.36,8),M.shade,0,y,z);
-      add(g,Cy(rad+.04,.07,8),trim,0,y+.17,z);
-      for(let k=0;k<8;k++)add(g,B(.065,.4,.065),trim,rad*Math.sin(k*Math.PI/4),y,z+rad*Math.cos(k*Math.PI/4));
-    }
   }
 }
 
@@ -818,6 +839,7 @@ export function decorate(scene, map, wallCells, isFloor) {
       const trim=sub(root,px,pz,ry);
       add(trim,B(CELL,.014,.025),M.cyanLed,0,.12,.02);continue;
     }
+    if(!isM&&dx===1&&x===map.rooms[0].x-1&&y>=map.rooms[0].y&&y<map.rooms[0].y+map.rooms[0].h)continue;
     if (isM && (x * 3 + y * 5) % 3 === 0) {
       const s = sub(root, px, pz, ry), ox = CELL / 2 - 0.02;
       add(s, B(0.14, WALL_H - 0.1, ext ? 0.1 : 0.05), M.darkMetal, ox, WALL_H / 2, ext ? 0.04 : 0.02);
@@ -977,9 +999,7 @@ function hotelDecor(scene, map, M, root) {
   for (const r of map.rooms) {
     if (!['lobby', 'gallery', 'bar', 'vault'].includes(r.type) || r.w < 3 || r.h < 3) continue;
     if(r.type==='lobby'){
-      const runner=runM.clone(); runner.map=runTex.clone();
-      runner.map.repeat.y=Math.max(1,Math.round(r.h/2));runner.map.needsUpdate=true;
-      const carpet=new THREE.Mesh(new THREE.PlaneGeometry(2.5,r.h*CELL-1),runner);
+      const carpet=new THREE.Mesh(new THREE.PlaneGeometry(2.36,r.h*CELL-.4),aisle());
       carpet.rotation.x=-Math.PI/2;carpet.position.set(Math.floor(r.cx)*CELL+1,.007,r.cy*CELL);
       scene.add(carpet);regHide(carpet);continue;
     }
