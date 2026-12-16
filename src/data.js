@@ -89,12 +89,12 @@ export const ITEMS = {
 
 export const MAPS = {
   solstice: {
-    id: 'solstice', name: '奥瑞莲酒店 · 47F 拍卖层', tag: '黄金时刻 · 均衡综合', diff: '★☆☆', enemies: 11,
+    id: 'solstice', name: '奥瑞莲酒店 · 47F 拍卖层', tag: '黄金时刻 · 均衡综合', diff: '★☆☆', enemies: 14,
     desc: '酒店顶层被私人武装接管。暖金夕阳洒满大堂与金库，适合均衡搜刮与中距离交火。',
     highlights: '金条 · 古董花瓶 · 至日之心',
   },
   matrix: {
-    id: 'matrix', name: '幕网 · 60F 数据穹顶', tag: '矩阵暗夜 · 赛博潜行', diff: '★★☆', enemies: 13,
+    id: 'matrix', name: '幕网 · 60F 数据穹顶', tag: '矩阵暗夜 · 赛博潜行', diff: '★★☆', enemies: 16,
     desc: '午夜暴雨中的企业数据穹顶。翡翠冷光与黑曜石长廊间潜伏着红眸特战守卫，机柜与全息展柜藏有高价科技核心。',
     highlights: '神经芯片 · AI 黑匣子 · 矩阵核心',
   },
@@ -139,9 +139,9 @@ export const LOOT_TABLES = {
 // 瞄准收敛：持续看到你 settle 秒后才瞄准完毕，刚发现你时只有 start 倍；视线断开超过 0.5 秒重新收敛
 export const ENEMY_AIM = { settle: 1.6, start: 0.2, near: 8, nearBonus: 1.3, falloff: 1.6, minFar: 0.03, burstDecay: 0.82, moving: 0.65, sprint: 0.45, crouch: 0.8, cap: 0.75 };
 export const ENEMY_TYPES = {
-  guard: { name: '酒店保安', hp: 85, weapon: 'p9', acc: 0.32, react: 0.75, armor: null, pen: 1, loot: { a9: 40, band: 20, keycard: 25, cash: 6 }, color: 0x2b3a55 },
-  merc: { name: '雇佣兵', hp: 110, weapon: 'vesper', acc: 0.38, react: 0.55, armor: 'vest1', helmet: 'helm1', helmetChance: 0.5, pen: 1, loot: { a9: 30, a9ap: 6, band: 16, medkit: 10, cash: 10, watch: 2, rig1: 3, comp: 1.5, vgrip: 1.5 }, color: 0x4a4636 },
-  elite: { name: '至日卫队', hp: 140, weapon: 'halcyon', acc: 0.46, react: 0.42, armor: 'vest2', helmet: 'helm2', helmetChance: 0.8, pen: 3, loot: { a556: 30, a556ap: 8, medkit: 14, ssd: 8, goldbar: 2, stim: 6, rig2: 3, stockT: 1.5, supR: 0.8 }, color: 0x5a1f14 },
+  guard: { name: '酒店保安', matrixName: '幕网巡卫', hp: 85, weapon: 'p9', acc: 0.36, react: 0.62, armor: null, pen: 1, loot: { a9: 40, band: 20, keycard: 25, cash: 6 }, color: 0x2b3a55 },
+  merc: { name: '雇佣兵', matrixName: '义体守卫', hp: 110, weapon: 'vesper', acc: 0.38, react: 0.55, armor: 'vest1', helmet: 'helm1', helmetChance: 0.5, pen: 1, loot: { a9: 30, a9ap: 6, band: 16, medkit: 10, cash: 10, watch: 2, rig1: 3, comp: 1.5, vgrip: 1.5 }, color: 0x4a4636 },
+  elite: { name: '至日卫队', matrixName: '黑衣特工', hp: 140, weapon: 'halcyon', acc: 0.46, react: 0.42, armor: 'vest2', helmet: 'helm2', helmetChance: 0.8, pen: 3, loot: { a556: 30, a556ap: 8, medkit: 14, ssd: 8, goldbar: 2, stim: 6, rig2: 3, stockT: 1.5, supR: 0.8 }, color: 0x5a1f14 },
 };
 
 // 商人货架

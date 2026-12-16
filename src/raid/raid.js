@@ -51,48 +51,73 @@ export class Raid {
     this.containers = this.map.containers.map(c => ({ ...c, wx: (c.x + 0.5) * CELL, wz: (c.y + 0.5) * CELL, name: LOOT_TABLES[c.kind].name, grid: null, opened: false }));
     this.bodies = []; this.piles = [];
 
-    // 敌人：52% 集中布防在核心区形成交叉枪线 + 2 名撤离点守卫 + 其余外围巡逻
+    // 敌人：16m 无直视视线安全半径；50% 核心区交叉枪线 + 2 撤离守卫 + 3人保安协同小队 + 外围巡逻
     this.soldierGeometry=new Map();
     this.enemies = [];
-    const far = this.map.floorCells.filter(c => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 24);
+    const far = this.map.floorCells.filter(c => {
+      if (this.map.at(c.x, c.y) !== 0) return false;
+      const wx = (c.x + 0.5) * CELL, wz = (c.y + 0.5) * CELL;
+      return Math.hypot(wx - this.player.x, wz - this.player.z) > 16 && !hasLOS(this.map, this.player.x, this.player.z, wx, wz);
+    });
     const actEx = this.map.extracts.filter(e => e.active);
     const coreCells = [], extractCells = [], otherCells = [];
     for (const c of far) {
       const wx = (c.x + 0.5) * CELL, wz = (c.y + 0.5) * CELL;
       const room = roomAt(this.map, wx, wz);
       if (room && room.tier === 'core') coreCells.push({ c, wx, wz, room });
-      else if (actEx.some(e => { const d = Math.hypot(e.x * CELL - wx, e.y * CELL - wz); return d >= 7 && d <= 18; })) extractCells.push({ c, wx, wz, room });
+      else if (actEx.some(e => { const d = Math.hypot(e.x * CELL - wx, e.y * CELL - wz); return d >= 6 && d <= 13; })) extractCells.push({ c, wx, wz, room });
       else otherCells.push({ c, wx, wz, room });
     }
-    const count = MDEF.enemies || 11;
-    const spawnEnemy = (item, forceElite = false) => {
-      const { c, wx, wz, room } = item;
-      let type = Math.random() < (mapId === 'matrix' ? 0.35 : 0.55) ? 'guard' : 'merc';
-      if (forceElite || (room && ((room.type === 'vault' && Math.random() < 0.65) || (room.tier === 'core' && Math.random() < 0.45) || (['security', 'suite'].includes(room.type) && Math.random() < 0.35)))) type = 'elite';
-      this.enemies.push(new Enemy(this, type, wx, wz, mapId));
+    const count = MDEF.enemies || 14;
+    const spawnEnemy = (item, { forceElite = false, forceType = null, squadId = 0 } = {}) => {
+      const { wx, wz, room } = item;
+      let type = forceType || (Math.random() < (mapId === 'matrix' ? 0.35 : 0.55) ? 'guard' : 'merc');
+      if (!forceType && (forceElite || (room && ((room.type === 'vault' && Math.random() < 0.65) || (room.tier === 'core' && Math.random() < 0.45) || (['security', 'suite'].includes(room.type) && Math.random() < 0.35))))) type = 'elite';
+      this.enemies.push(new Enemy(this, type, wx, wz, mapId, squadId));
     };
-    const coreTarget = Math.min(coreCells.length, Math.round(count * 0.52));
-    for (let i = 0; i < coreTarget && coreCells.length; i++) {
-      let bestIdx = Math.floor(Math.random() * coreCells.length), bestScore = -1;
-      for (let t = 0; t < Math.min(12, coreCells.length); t++) {
-        const idx = Math.floor(Math.random() * coreCells.length), cand = coreCells[idx];
+    const pickSpaced = (pool, minPref = 5) => {
+      let bestIdx = Math.floor(Math.random() * pool.length), bestScore = -1;
+      for (let t = 0; t < Math.min(14, pool.length); t++) {
+        const idx = Math.floor(Math.random() * pool.length), cand = pool[idx];
         let minD = 99; for (const e of this.enemies) minD = Math.min(minD, Math.hypot(e.x - cand.wx, e.z - cand.wz));
-        if (minD > bestScore) { bestScore = minD; bestIdx = idx; }
+        const score = minD >= minPref ? minPref + minD * 0.1 : minD;
+        if (score > bestScore) { bestScore = score; bestIdx = idx; }
       }
-      spawnEnemy(coreCells.splice(bestIdx, 1)[0], i === 0);
+      return pool.splice(bestIdx, 1)[0];
+    };
+    const coreTarget = Math.min(coreCells.length, Math.round(count * 0.5));
+    for (let i = 0; i < coreTarget && coreCells.length; i++) {
+      spawnEnemy(pickSpaced(coreCells, 7), { forceElite: i === 0 });
     }
     for (const ex of actEx) {
       if (this.enemies.length >= count) break;
-      const nearEx = extractCells.filter(it => Math.hypot(ex.x * CELL - it.wx, ex.y * CELL - it.wz) <= 18);
+      const nearEx = extractCells.filter(it => Math.hypot(ex.x * CELL - it.wx, ex.y * CELL - it.wz) <= 13);
       if (nearEx.length) {
         const pick = nearEx[Math.floor(Math.random() * nearEx.length)];
         extractCells.splice(extractCells.indexOf(pick), 1);
         spawnEnemy(pick);
       }
     }
+    // 3 人保安协同小队：找一处有 2 个邻近站位（2.5..6.5m）的外围/中区格子
+    if (this.enemies.length + 3 <= count && otherCells.length >= 3) {
+      let anchorIdx = -1, mates = null;
+      for (let t = 0; t < Math.min(30, otherCells.length); t++) {
+        const idx = Math.floor(Math.random() * otherCells.length), a = otherCells[idx];
+        const near = otherCells.filter((b, j) => j !== idx && Math.hypot(b.wx - a.wx, b.wz - a.wz) >= 2.4 && Math.hypot(b.wx - a.wx, b.wz - a.wz) <= 6.5);
+        if (near.length >= 2) { anchorIdx = idx; mates = near.slice(0, 2); break; }
+      }
+      if (anchorIdx >= 0) {
+        const anchor = otherCells[anchorIdx];
+        for (const it of [anchor, ...mates]) {
+          const i = otherCells.indexOf(it);
+          if (i >= 0) otherCells.splice(i, 1);
+          spawnEnemy(it, { forceType: 'guard', squadId: 1 });
+        }
+      }
+    }
     const restPool = [...otherCells, ...extractCells, ...coreCells];
     while (this.enemies.length < count && restPool.length) {
-      spawnEnemy(restPool.splice(Math.floor(Math.random() * restPool.length), 1)[0]);
+      spawnEnemy(pickSpaced(restPool, 5));
     }
 
     this.buildViewmodel();
@@ -397,8 +422,8 @@ export class Raid {
 
   onKill(e, head, w) {
     SFX.kill(head);
-    this.kills++; this.killList.push(e.T.name);
-    this.hud.feed(`<span class="you">你</span> <i>${ITEMS[w.item.key].short}</i> ${head ? '<b class="hs">爆头</b>' : ''} <span class="foe">${e.T.name}</span>`, 'me');
+    this.kills++; this.killList.push(e.name);
+    this.hud.feed(`<span class="you">你</span> <i>${ITEMS[w.item.key].short}</i> ${head ? '<b class="hs">爆头</b>' : ''} <span class="foe">${e.name}</span>`, 'me');
   }
 
   enemyFire(e, hit, dist) {
@@ -532,7 +557,7 @@ export class Raid {
 
   addBody(e, grid) {
     for (const en of grid.items) en.item.hidden = true;
-    this.bodies.push({ kind: 'body', name: e.T.name, wx: e.x, wz: e.z, grid, opened: false });
+    this.bodies.push({ kind: 'body', name: e.name, wx: e.x, wz: e.z, grid, opened: false });
   }
   dropItem(item) {
     const P = this.player;
@@ -590,7 +615,7 @@ export class Raid {
   finish(result) {
     if (this.ended) return; this.ended = true;
     this.hud.extract(null); this.hud.prompt('');
-    this.app.endRaid({ result, kills: this.kills, killList: this.killList, killer: this.killer ? this.killer.T.name : null, time: this.elapsed, value: this.carriedValue(), dmg: Math.round(this.dmgDealt), acc: this.shots ? this.hits / this.shots : 0, extractName: this.extractName });
+    this.app.endRaid({ result, kills: this.kills, killList: this.killList, killer: this.killer ? this.killer.name : null, time: this.elapsed, value: this.carriedValue(), dmg: Math.round(this.dmgDealt), acc: this.shots ? this.hits / this.shots : 0, extractName: this.extractName });
   }
 
   // ---------- 特效 ----------

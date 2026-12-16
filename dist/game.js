@@ -32320,7 +32320,7 @@ void main() {
       name: "\u5965\u745E\u83B2\u9152\u5E97 \xB7 47F \u62CD\u5356\u5C42",
       tag: "\u9EC4\u91D1\u65F6\u523B \xB7 \u5747\u8861\u7EFC\u5408",
       diff: "\u2605\u2606\u2606",
-      enemies: 11,
+      enemies: 14,
       desc: "\u9152\u5E97\u9876\u5C42\u88AB\u79C1\u4EBA\u6B66\u88C5\u63A5\u7BA1\u3002\u6696\u91D1\u5915\u9633\u6D12\u6EE1\u5927\u5802\u4E0E\u91D1\u5E93\uFF0C\u9002\u5408\u5747\u8861\u641C\u522E\u4E0E\u4E2D\u8DDD\u79BB\u4EA4\u706B\u3002",
       highlights: "\u91D1\u6761 \xB7 \u53E4\u8463\u82B1\u74F6 \xB7 \u81F3\u65E5\u4E4B\u5FC3"
     },
@@ -32329,7 +32329,7 @@ void main() {
       name: "\u5E55\u7F51 \xB7 60F \u6570\u636E\u7A79\u9876",
       tag: "\u77E9\u9635\u6697\u591C \xB7 \u8D5B\u535A\u6F5C\u884C",
       diff: "\u2605\u2605\u2606",
-      enemies: 13,
+      enemies: 16,
       desc: "\u5348\u591C\u66B4\u96E8\u4E2D\u7684\u4F01\u4E1A\u6570\u636E\u7A79\u9876\u3002\u7FE1\u7FE0\u51B7\u5149\u4E0E\u9ED1\u66DC\u77F3\u957F\u5ECA\u95F4\u6F5C\u4F0F\u7740\u7EA2\u7738\u7279\u6218\u5B88\u536B\uFF0C\u673A\u67DC\u4E0E\u5168\u606F\u5C55\u67DC\u85CF\u6709\u9AD8\u4EF7\u79D1\u6280\u6838\u5FC3\u3002",
       highlights: "\u795E\u7ECF\u82AF\u7247 \xB7 AI \u9ED1\u5323\u5B50 \xB7 \u77E9\u9635\u6838\u5FC3"
     }
@@ -32359,9 +32359,9 @@ void main() {
   };
   var ENEMY_AIM = { settle: 1.6, start: 0.2, near: 8, nearBonus: 1.3, falloff: 1.6, minFar: 0.03, burstDecay: 0.82, moving: 0.65, sprint: 0.45, crouch: 0.8, cap: 0.75 };
   var ENEMY_TYPES = {
-    guard: { name: "\u9152\u5E97\u4FDD\u5B89", hp: 85, weapon: "p9", acc: 0.32, react: 0.75, armor: null, pen: 1, loot: { a9: 40, band: 20, keycard: 25, cash: 6 }, color: 2832981 },
-    merc: { name: "\u96C7\u4F63\u5175", hp: 110, weapon: "vesper", acc: 0.38, react: 0.55, armor: "vest1", helmet: "helm1", helmetChance: 0.5, pen: 1, loot: { a9: 30, a9ap: 6, band: 16, medkit: 10, cash: 10, watch: 2, rig1: 3, comp: 1.5, vgrip: 1.5 }, color: 4867638 },
-    elite: { name: "\u81F3\u65E5\u536B\u961F", hp: 140, weapon: "halcyon", acc: 0.46, react: 0.42, armor: "vest2", helmet: "helm2", helmetChance: 0.8, pen: 3, loot: { a556: 30, a556ap: 8, medkit: 14, ssd: 8, goldbar: 2, stim: 6, rig2: 3, stockT: 1.5, supR: 0.8 }, color: 5906196 }
+    guard: { name: "\u9152\u5E97\u4FDD\u5B89", matrixName: "\u5E55\u7F51\u5DE1\u536B", hp: 85, weapon: "p9", acc: 0.36, react: 0.62, armor: null, pen: 1, loot: { a9: 40, band: 20, keycard: 25, cash: 6 }, color: 2832981 },
+    merc: { name: "\u96C7\u4F63\u5175", matrixName: "\u4E49\u4F53\u5B88\u536B", hp: 110, weapon: "vesper", acc: 0.38, react: 0.55, armor: "vest1", helmet: "helm1", helmetChance: 0.5, pen: 1, loot: { a9: 30, a9ap: 6, band: 16, medkit: 10, cash: 10, watch: 2, rig1: 3, comp: 1.5, vgrip: 1.5 }, color: 4867638 },
+    elite: { name: "\u81F3\u65E5\u536B\u961F", matrixName: "\u9ED1\u8863\u7279\u5DE5", hp: 140, weapon: "halcyon", acc: 0.46, react: 0.42, armor: "vest2", helmet: "helm2", helmetChance: 0.8, pen: 3, loot: { a556: 30, a556ap: 8, medkit: 14, ssd: 8, goldbar: 2, stim: 6, rig2: 3, stockT: 1.5, supR: 0.8 }, color: 5906196 }
   };
   var TRADER_STOCK = ["p9", "vesper", "breaker", "halcyon", "marrow", "a9", "a9ap", "a12", "a12slug", "a556", "a556ap", "a762", "a762ap", "helm1", "helm2", "helm3", "vest1", "vest2", "vest3", "vest4", "rig1", "rig2", "rig3", "bag1", "bag2", "bag3", "sup9", "supR", "comp", "vgrip", "agrip", "mag9x", "drum556", "mag762x", "stockT", "stockL", "band", "medkit", "stim"];
   var ARMOR = {
@@ -40566,11 +40566,13 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
   var R2 = 0.36;
   var EID = 0;
   var Enemy = class {
-    constructor(raid, type, x, z, theme = "solstice") {
+    constructor(raid, type, x, z, theme = "solstice", squadId = 0) {
       this.id = ++EID;
       this.raid = raid;
       this.type = type;
       this.T = ENEMY_TYPES[type];
+      this.squadId = squadId;
+      this.name = theme === "matrix" && this.T.matrixName || this.T.name;
       this.x = x;
       this.z = z;
       this.yaw = Math.random() * Math.PI * 2;
@@ -40610,6 +40612,14 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
     get eyeY() {
       return 1.68;
     }
+    alertSquad(x, z) {
+      if (!this.squadId) return;
+      for (const mate of this.raid.enemies) {
+        if (mate !== this && !mate.dead && mate.squadId === this.squadId && mate.state !== "engage") {
+          mate.hearNoise(x, z, true, false);
+        }
+      }
+    }
     hearNoise(x, z, loud, throughWall = false) {
       if (this.dead || this.state === "engage") return;
       if (throughWall && Math.hypot(x - this.home.x, z - this.home.z) > 24) return;
@@ -40632,6 +40642,7 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
       this.aware = 1;
       this.react = Math.min(this.react, 0.25);
       this.lastSeen = { x: fromX, z: fromZ };
+      this.alertSquad(fromX, fromZ);
       if (this.hp <= 0) {
         this.die();
         return { killed: true, dmg: d };
@@ -40707,6 +40718,7 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
         if (this.state !== "engage") {
           this.react = this.T.react * (0.8 + Math.random() * 0.5);
           raid.alert(this);
+          this.alertSquad(P2.x, P2.z);
         }
         this.state = "engage";
         this.lastSeen = { x: P2.x, z: P2.z };
@@ -42246,7 +42258,11 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
       this.piles = [];
       this.soldierGeometry = /* @__PURE__ */ new Map();
       this.enemies = [];
-      const far = this.map.floorCells.filter((c) => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 24);
+      const far = this.map.floorCells.filter((c) => {
+        if (this.map.at(c.x, c.y) !== 0) return false;
+        const wx = (c.x + 0.5) * CELL, wz = (c.y + 0.5) * CELL;
+        return Math.hypot(wx - this.player.x, wz - this.player.z) > 16 && !hasLOS(this.map, this.player.x, this.player.z, wx, wz);
+      });
       const actEx = this.map.extracts.filter((e) => e.active);
       const coreCells = [], extractCells = [], otherCells = [];
       for (const c of far) {
@@ -42255,43 +42271,67 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
         if (room && room.tier === "core") coreCells.push({ c, wx, wz, room });
         else if (actEx.some((e) => {
           const d = Math.hypot(e.x * CELL - wx, e.y * CELL - wz);
-          return d >= 7 && d <= 18;
+          return d >= 6 && d <= 13;
         })) extractCells.push({ c, wx, wz, room });
         else otherCells.push({ c, wx, wz, room });
       }
-      const count = MDEF.enemies || 11;
-      const spawnEnemy = (item, forceElite = false) => {
-        const { c, wx, wz, room } = item;
-        let type = Math.random() < (mapId === "matrix" ? 0.35 : 0.55) ? "guard" : "merc";
-        if (forceElite || room && (room.type === "vault" && Math.random() < 0.65 || room.tier === "core" && Math.random() < 0.45 || ["security", "suite"].includes(room.type) && Math.random() < 0.35)) type = "elite";
-        this.enemies.push(new Enemy(this, type, wx, wz, mapId));
+      const count = MDEF.enemies || 14;
+      const spawnEnemy = (item, { forceElite = false, forceType = null, squadId = 0 } = {}) => {
+        const { wx, wz, room } = item;
+        let type = forceType || (Math.random() < (mapId === "matrix" ? 0.35 : 0.55) ? "guard" : "merc");
+        if (!forceType && (forceElite || room && (room.type === "vault" && Math.random() < 0.65 || room.tier === "core" && Math.random() < 0.45 || ["security", "suite"].includes(room.type) && Math.random() < 0.35))) type = "elite";
+        this.enemies.push(new Enemy(this, type, wx, wz, mapId, squadId));
       };
-      const coreTarget = Math.min(coreCells.length, Math.round(count * 0.52));
-      for (let i = 0; i < coreTarget && coreCells.length; i++) {
-        let bestIdx = Math.floor(Math.random() * coreCells.length), bestScore = -1;
-        for (let t = 0; t < Math.min(12, coreCells.length); t++) {
-          const idx = Math.floor(Math.random() * coreCells.length), cand = coreCells[idx];
+      const pickSpaced = (pool, minPref = 5) => {
+        let bestIdx = Math.floor(Math.random() * pool.length), bestScore = -1;
+        for (let t = 0; t < Math.min(14, pool.length); t++) {
+          const idx = Math.floor(Math.random() * pool.length), cand = pool[idx];
           let minD = 99;
           for (const e of this.enemies) minD = Math.min(minD, Math.hypot(e.x - cand.wx, e.z - cand.wz));
-          if (minD > bestScore) {
-            bestScore = minD;
+          const score = minD >= minPref ? minPref + minD * 0.1 : minD;
+          if (score > bestScore) {
+            bestScore = score;
             bestIdx = idx;
           }
         }
-        spawnEnemy(coreCells.splice(bestIdx, 1)[0], i === 0);
+        return pool.splice(bestIdx, 1)[0];
+      };
+      const coreTarget = Math.min(coreCells.length, Math.round(count * 0.5));
+      for (let i = 0; i < coreTarget && coreCells.length; i++) {
+        spawnEnemy(pickSpaced(coreCells, 7), { forceElite: i === 0 });
       }
       for (const ex of actEx) {
         if (this.enemies.length >= count) break;
-        const nearEx = extractCells.filter((it) => Math.hypot(ex.x * CELL - it.wx, ex.y * CELL - it.wz) <= 18);
+        const nearEx = extractCells.filter((it) => Math.hypot(ex.x * CELL - it.wx, ex.y * CELL - it.wz) <= 13);
         if (nearEx.length) {
           const pick = nearEx[Math.floor(Math.random() * nearEx.length)];
           extractCells.splice(extractCells.indexOf(pick), 1);
           spawnEnemy(pick);
         }
       }
+      if (this.enemies.length + 3 <= count && otherCells.length >= 3) {
+        let anchorIdx = -1, mates = null;
+        for (let t = 0; t < Math.min(30, otherCells.length); t++) {
+          const idx = Math.floor(Math.random() * otherCells.length), a = otherCells[idx];
+          const near = otherCells.filter((b, j) => j !== idx && Math.hypot(b.wx - a.wx, b.wz - a.wz) >= 2.4 && Math.hypot(b.wx - a.wx, b.wz - a.wz) <= 6.5);
+          if (near.length >= 2) {
+            anchorIdx = idx;
+            mates = near.slice(0, 2);
+            break;
+          }
+        }
+        if (anchorIdx >= 0) {
+          const anchor = otherCells[anchorIdx];
+          for (const it of [anchor, ...mates]) {
+            const i = otherCells.indexOf(it);
+            if (i >= 0) otherCells.splice(i, 1);
+            spawnEnemy(it, { forceType: "guard", squadId: 1 });
+          }
+        }
+      }
       const restPool = [...otherCells, ...extractCells, ...coreCells];
       while (this.enemies.length < count && restPool.length) {
-        spawnEnemy(restPool.splice(Math.floor(Math.random() * restPool.length), 1)[0]);
+        spawnEnemy(pickSpaced(restPool, 5));
       }
       this.buildViewmodel();
       this.hud.bakeMap(this.map);
@@ -42727,8 +42767,8 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
     onKill(e, head, w) {
       kill(head);
       this.kills++;
-      this.killList.push(e.T.name);
-      this.hud.feed(`<span class="you">\u4F60</span> <i>${ITEMS[w.item.key].short}</i> ${head ? '<b class="hs">\u7206\u5934</b>' : ""} <span class="foe">${e.T.name}</span>`, "me");
+      this.killList.push(e.name);
+      this.hud.feed(`<span class="you">\u4F60</span> <i>${ITEMS[w.item.key].short}</i> ${head ? '<b class="hs">\u7206\u5934</b>' : ""} <span class="foe">${e.name}</span>`, "me");
     }
     enemyFire(e, hit2, dist) {
       const P2 = this.player;
@@ -42898,7 +42938,7 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
     }
     addBody(e, grid) {
       for (const en of grid.items) en.item.hidden = true;
-      this.bodies.push({ kind: "body", name: e.T.name, wx: e.x, wz: e.z, grid, opened: false });
+      this.bodies.push({ kind: "body", name: e.name, wx: e.x, wz: e.z, grid, opened: false });
     }
     dropItem(item) {
       const P2 = this.player;
@@ -43002,7 +43042,7 @@ void main(){ vC = tint; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1
       this.ended = true;
       this.hud.extract(null);
       this.hud.prompt("");
-      this.app.endRaid({ result, kills: this.kills, killList: this.killList, killer: this.killer ? this.killer.T.name : null, time: this.elapsed, value: this.carriedValue(), dmg: Math.round(this.dmgDealt), acc: this.shots ? this.hits / this.shots : 0, extractName: this.extractName });
+      this.app.endRaid({ result, kills: this.kills, killList: this.killList, killer: this.killer ? this.killer.name : null, time: this.elapsed, value: this.carriedValue(), dmg: Math.round(this.dmgDealt), acc: this.shots ? this.hits / this.shots : 0, extractName: this.extractName });
     }
     // ---------- 特效 ----------
     // 开局预编译用：把弹孔、弹壳、曳光这些「开枪后才出现」的材质各放一个到场景里，编译完再拿走

@@ -9,8 +9,10 @@ const R = 0.36;
 let EID = 0;
 
 export class Enemy {
-  constructor(raid, type, x, z, theme = 'solstice') {
+  constructor(raid, type, x, z, theme = 'solstice', squadId = 0) {
     this.id = ++EID; this.raid = raid; this.type = type; this.T = ENEMY_TYPES[type];
+    this.squadId = squadId;
+    this.name = (theme === 'matrix' && this.T.matrixName) || this.T.name;
     this.x = x; this.z = z; this.yaw = Math.random() * Math.PI * 2;
     this.hp = this.T.hp; this.maxHp = this.T.hp;
     this.W = WEAPONS[this.T.weapon]; this.mag = this.W.mag;
@@ -26,6 +28,15 @@ export class Enemy {
   }
 
   get eyeY() { return 1.68; }
+
+  alertSquad(x, z) {
+    if (!this.squadId) return;
+    for (const mate of this.raid.enemies) {
+      if (mate !== this && !mate.dead && mate.squadId === this.squadId && mate.state !== 'engage') {
+        mate.hearNoise(x, z, true, false);
+      }
+    }
+  }
 
   hearNoise(x, z, loud, throughWall = false) {
     if (this.dead || this.state === 'engage') return;
@@ -45,6 +56,7 @@ export class Enemy {
     this.hitDir = [hx / hl, hz / hl]; this.m.hit((hx * c - hz * s) / hl, (hx * s + hz * c) / hl, head);
     // 被打立刻进入交火
     this.state = 'engage'; this.aware = 1; this.react = Math.min(this.react, 0.25); this.lastSeen = { x: fromX, z: fromZ };
+    this.alertSquad(fromX, fromZ);
     if (this.hp <= 0) { this.die(); return { killed: true, dmg: d }; }
     return { killed: false, dmg: d };
   }
@@ -101,7 +113,7 @@ export class Enemy {
     else this.aware = Math.max(0, this.aware - dt * 0.12);
 
     if (vis && this.aware >= 1) {
-      if (this.state !== 'engage') { this.react = this.T.react * (0.8 + Math.random() * 0.5); raid.alert(this); }
+      if (this.state !== 'engage') { this.react = this.T.react * (0.8 + Math.random() * 0.5); raid.alert(this); this.alertSquad(P.x, P.z); }
       this.state = 'engage'; this.lastSeen = { x: P.x, z: P.z }; this.searchT = 0;
     } else if (this.state === 'engage' && !vis) { this.state = 'chase'; this.path = null; }
     else if (vis && this.aware > 0.35 && (this.state === 'patrol')) { this.state = 'investigate'; this.lastSeen = { x: P.x, z: P.z }; this.path = null; }
