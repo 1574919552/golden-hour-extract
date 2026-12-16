@@ -1,1 +1,7 @@
 node_modules/
+dist/game.js.map
+shots/
+*.mp4
+*.mov
+*.png
+*.jpg

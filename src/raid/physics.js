@@ -1,21 +1,47 @@
-// 圆形角色与网格墙体的碰撞
-import { CELL, blocksMove } from './map.js';
+// 圆形角色与墙体 / 精确物体碰撞盒的平滑碰撞
+import { CELL, N, blocksMove } from './map.js';
 
 export function moveCircle(map, p, dx, dz, r) {
-  p.x += dx; resolve(map, p, r, true);
-  p.z += dz; resolve(map, p, r, false);
+  p.x += dx; p.z += dz;
+  for (let pass = 0; pass < 2; pass++) {
+    const minX = Math.floor((p.x - r) / CELL), maxX = Math.floor((p.x + r) / CELL);
+    const minY = Math.floor((p.z - r) / CELL), maxY = Math.floor((p.z + r) / CELL);
+    const boxes = [], seen = new Set();
+    for (let cy = minY; cy <= maxY; cy++) for (let cx = minX; cx <= maxX; cx++) {
+      const v = map.at(cx, cy);
+      if (v === 1 || (!map.colGrid && blocksMove(v))) {
+        const bx0 = cx * CELL, bz0 = cy * CELL;
+        boxes.push([bx0, bz0, bx0 + CELL, bz0 + CELL]);
+      }
+      if (map.colGrid && cx >= 0 && cy >= 0 && cx < N && cy < N) {
+        const list = map.colGrid[cy * N + cx];
+        if (list) for (const b of list) if (!seen.has(b)) { seen.add(b); boxes.push([b.x0, b.z0, b.x1, b.z1]); }
+      }
+    }
+    // 先处理面接触（消除相邻墙缝勾挂），再处理角点圆滑推开（消除墙角卡视角抖动）
+    for (const [bx0, bz0, bx1, bz1] of boxes) {
+      if ((p.x >= bx0 && p.x <= bx1) || (p.z >= bz0 && p.z <= bz1)) pushCircleBox(p, r, bx0, bz0, bx1, bz1);
+    }
+    for (const [bx0, bz0, bx1, bz1] of boxes) {
+      if (!((p.x >= bx0 && p.x <= bx1) || (p.z >= bz0 && p.z <= bz1))) pushCircleBox(p, r, bx0, bz0, bx1, bz1);
+    }
+  }
 }
-function resolve(map, p, r, alongX) {
-  const minX = Math.floor((p.x - r) / CELL), maxX = Math.floor((p.x + r) / CELL);
-  const minY = Math.floor((p.z - r) / CELL), maxY = Math.floor((p.z + r) / CELL);
-  for (let cy = minY; cy <= maxY; cy++) for (let cx = minX; cx <= maxX; cx++) {
-    if (!blocksMove(map.at(cx, cy))) continue;
-    const bx0 = cx * CELL, bx1 = bx0 + CELL, bz0 = cy * CELL, bz1 = bz0 + CELL;
-    const nx = Math.max(bx0, Math.min(p.x, bx1)), nz = Math.max(bz0, Math.min(p.z, bz1));
-    const ddx = p.x - nx, ddz = p.z - nz, d2 = ddx * ddx + ddz * ddz;
-    if (d2 >= r * r) continue;
-    if (alongX) { if (p.x < (bx0 + bx1) / 2) p.x = bx0 - r; else p.x = bx1 + r; }
-    else { if (p.z < (bz0 + bz1) / 2) p.z = bz0 - r; else p.z = bz1 + r; }
+
+function pushCircleBox(p, r, bx0, bz0, bx1, bz1) {
+  const nx = Math.max(bx0, Math.min(p.x, bx1)), nz = Math.max(bz0, Math.min(p.z, bz1));
+  const ddx = p.x - nx, ddz = p.z - nz, d2 = ddx * ddx + ddz * ddz;
+  if (d2 >= r * r) return;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2), push = (r - d) / d;
+    p.x += ddx * push; p.z += ddz * push;
+  } else {
+    const dl = p.x - bx0, dr = bx1 - p.x, dt = p.z - bz0, db = bz1 - p.z;
+    const m = Math.min(dl, dr, dt, db);
+    if (m === dl) p.x = bx0 - r;
+    else if (m === dr) p.x = bx1 + r;
+    else if (m === dt) p.z = bz0 - r;
+    else p.z = bz1 + r;
   }
 }
 

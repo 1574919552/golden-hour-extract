@@ -23,6 +23,7 @@ export function initInput(c) {
   addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('pointerlockchange', () => { mouse.locked = document.pointerLockElement === canvas; if (!mouse.locked) { mouse.down = mouse.right = false; } });
 }
-export function lock() { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { } }
+// 返回是否成功锁定鼠标（浏览器在刚按过 Esc 等情况下会拒绝，需要玩家再点一下画面）
+export function lock() { try { const p = canvas.requestPointerLock(); if (p && p.then) return p.then(() => true, () => false); } catch (e) { return Promise.resolve(false); } return Promise.resolve(true); }
 export function unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 export function endFrame() { mouse.dx = mouse.dy = 0; mouse.pressed = false; pressed.clear(); }
