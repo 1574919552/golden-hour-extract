@@ -1,7 +1,7 @@
 // 一局游戏：移动、射击、搜刮、撤离
 import * as THREE from 'three';
 import { ITEMS, WEAPONS, LOOT_TABLES, RAID_TIME, RARITY, RECOIL_PATTERN, RECOIL_RECOVER, FLINCH, MAPS, ARMOR } from '../data.js';
-import { generate, CELL, N, WALL_H, rayGrid, hasLOS, roomAt } from './map.js';
+import { generate, CELL, N, WALL_H, rayGrid, rayWalls, hasLOS, roomAt } from './map.js';
 import { buildScene, lightPool } from './render.js';
 import { tickLook } from './look.js';
 import { qOf } from '../quality.js';
@@ -51,17 +51,48 @@ export class Raid {
     this.containers = this.map.containers.map(c => ({ ...c, wx: (c.x + 0.5) * CELL, wz: (c.y + 0.5) * CELL, name: LOOT_TABLES[c.kind].name, grid: null, opened: false }));
     this.bodies = []; this.piles = [];
 
-    // 敌人
+    // 敌人：52% 集中布防在核心区形成交叉枪线 + 2 名撤离点守卫 + 其余外围巡逻
     this.soldierGeometry=new Map();
     this.enemies = [];
-    const far = this.map.floorCells.filter(c => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 26);
+    const far = this.map.floorCells.filter(c => this.map.at(c.x, c.y) === 0 && Math.hypot((c.x + 0.5) * CELL - this.player.x, (c.y + 0.5) * CELL - this.player.z) > 24);
+    const actEx = this.map.extracts.filter(e => e.active);
+    const coreCells = [], extractCells = [], otherCells = [];
+    for (const c of far) {
+      const wx = (c.x + 0.5) * CELL, wz = (c.y + 0.5) * CELL;
+      const room = roomAt(this.map, wx, wz);
+      if (room && room.tier === 'core') coreCells.push({ c, wx, wz, room });
+      else if (actEx.some(e => { const d = Math.hypot(e.x * CELL - wx, e.y * CELL - wz); return d >= 7 && d <= 18; })) extractCells.push({ c, wx, wz, room });
+      else otherCells.push({ c, wx, wz, room });
+    }
     const count = MDEF.enemies || 11;
-    for (let i = 0; i < count && far.length; i++) {
-      const c = far.splice(Math.floor(Math.random() * far.length), 1)[0];
-      const room = roomAt(this.map, (c.x + 0.5) * CELL, (c.y + 0.5) * CELL);
+    const spawnEnemy = (item, forceElite = false) => {
+      const { c, wx, wz, room } = item;
       let type = Math.random() < (mapId === 'matrix' ? 0.35 : 0.55) ? 'guard' : 'merc';
-      if (room && (room.type === 'vault' || room.type === 'security' || room.type === 'suite' || room.type === 'dome' || room.type === 'server') && Math.random() < 0.72) type = 'elite';
-      this.enemies.push(new Enemy(this, type, (c.x + 0.5) * CELL, (c.y + 0.5) * CELL, mapId));
+      if (forceElite || (room && ((room.type === 'vault' && Math.random() < 0.65) || (room.tier === 'core' && Math.random() < 0.45) || (['security', 'suite'].includes(room.type) && Math.random() < 0.35)))) type = 'elite';
+      this.enemies.push(new Enemy(this, type, wx, wz, mapId));
+    };
+    const coreTarget = Math.min(coreCells.length, Math.round(count * 0.52));
+    for (let i = 0; i < coreTarget && coreCells.length; i++) {
+      let bestIdx = Math.floor(Math.random() * coreCells.length), bestScore = -1;
+      for (let t = 0; t < Math.min(12, coreCells.length); t++) {
+        const idx = Math.floor(Math.random() * coreCells.length), cand = coreCells[idx];
+        let minD = 99; for (const e of this.enemies) minD = Math.min(minD, Math.hypot(e.x - cand.wx, e.z - cand.wz));
+        if (minD > bestScore) { bestScore = minD; bestIdx = idx; }
+      }
+      spawnEnemy(coreCells.splice(bestIdx, 1)[0], i === 0);
+    }
+    for (const ex of actEx) {
+      if (this.enemies.length >= count) break;
+      const nearEx = extractCells.filter(it => Math.hypot(ex.x * CELL - it.wx, ex.y * CELL - it.wz) <= 18);
+      if (nearEx.length) {
+        const pick = nearEx[Math.floor(Math.random() * nearEx.length)];
+        extractCells.splice(extractCells.indexOf(pick), 1);
+        spawnEnemy(pick);
+      }
+    }
+    const restPool = [...otherCells, ...extractCells, ...coreCells];
+    while (this.enemies.length < count && restPool.length) {
+      spawnEnemy(restPool.splice(Math.floor(Math.random() * restPool.length), 1)[0]);
     }
 
     this.buildViewmodel();
@@ -275,43 +306,73 @@ export class Raid {
     const cam = this.camera; cam.updateMatrixWorld();
     const o = new THREE.Vector3(); cam.getWorldPosition(o);
     const spread = this.spreadNow();
+    const pen = W.pen || (W.caliber === '556' || W.caliber === '762' ? 2 : 1);
     let anyHit = null;
     for (let p = 0; p < W.pellets; p++) {
       const dir = new THREE.Vector3((Math.random() - 0.5) * 2 * spread, (Math.random() - 0.5) * 2 * spread, -1).normalize().applyQuaternion(cam.quaternion);
-      const res = this.trace(o, dir, W.range * 1.6);
+      const res = this.trace(o, dir, W.range * 1.6, pen);
+      if (res.penPoint) {
+        this.puffs.burst(res.penPoint, res.penNormal, 4, 0.08, 0.25);
+        if (p === 0) SFX.woodHit(Math.hypot(res.penPoint.x - P.x, res.penPoint.z - P.z), 0);
+      }
       if (res.enemy) {
-        const fall = Math.max(0.45, 1 - Math.max(0, res.t - W.range * 0.6) / W.range);
+        const fall = Math.max(0.45, 1 - Math.max(0, res.t - W.range * 0.6) / W.range) * (res.penMul || 1);
         const r = res.enemy.damage(W.dmg * fall * (0.92 + Math.random() * 0.16), res.head, P.x, P.z, W.pen);
         this.dmgDealt += r.dmg; this.hits++;
         if (p === 0 || Math.random() < 0.3) { SFX.hit(res.head); SFX.impact('flesh'); }
         this.blood(res.point, dir, res.head); res.enemy.stagger = res.head ? FLINCH.head : FLINCH.body;
         if (r.killed) { anyHit = 'kill'; this.onKill(res.enemy, res.head, w); } else if (anyHit !== 'kill') anyHit = res.head ? 'head' : 'body';
-      } else this.impactFx(res.point, res.normal, p === 0 || Math.random() < 0.35);
+      } else {
+        this.impactFx(res.point, res.normal, p === 0 || Math.random() < 0.35);
+        if (p === 0) {
+          const dHit = Math.hypot(res.point.x - P.x, res.point.z - P.z);
+          if (res.cover === 'hard') { this.glow.burst(res.point, res.normal, 4, 0.12, 0.18, 0xffcc66); SFX.ricochet(dHit, 0); }
+          else if (res.cover === 'soft') SFX.woodHit(dHit, 0);
+        }
+      }
       if (p === 0) this.tracer(o.clone().add(new THREE.Vector3(0, -0.06, 0)), res.point, 0xffd9a0);
     }
     if (anyHit) this.hud.hitmark(anyHit);
   }
 
-  barrierDistance(o,d,maxD){
-    let best=maxD;
-    for(const b of this.map.barriers){
-      const t=rayBox(o.x,o.y,o.z,d.x,d.y,d.z,b.x0,0,b.z0,b.x1,b.y1,b.z1);
-      if(t>=0&&t<best)best=t;
+  coverTrace(o, d, maxD, minT = 0) {
+    let best = maxD, hitBox = null;
+    for (const b of this.map.colliders) {
+      const t = rayBox(o.x, o.y, o.z, d.x, d.y, d.z, b.x0, 0, b.z0, b.x1, b.y1, b.z1);
+      if (t >= minT && t < best) { best = t; hitBox = b; }
     }
-    return best;
+    if (!hitBox) return null;
+    const p = o.clone().addScaledVector(d, best);
+    const dx0 = Math.abs(p.x - hitBox.x0), dx1 = Math.abs(p.x - hitBox.x1);
+    const dz0 = Math.abs(p.z - hitBox.z0), dz1 = Math.abs(p.z - hitBox.z1);
+    const dy1 = Math.abs(p.y - hitBox.y1);
+    const m = Math.min(dx0, dx1, dz0, dz1, dy1);
+    const normal = m === dy1 ? new THREE.Vector3(0, 1, 0) : m === dx0 ? new THREE.Vector3(-1, 0, 0) : m === dx1 ? new THREE.Vector3(1, 0, 0) : m === dz0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1);
+    return { t: best, box: hitBox, point: p, normal };
   }
-  trace(o, d, maxD) {
+
+  trace(o, d, maxD, pen = 1) {
     let t = maxD;
     const hl = Math.hypot(d.x, d.z);
-    if (hl > 1e-4) t = Math.min(t, rayGrid(this.map, o.x, o.z, d.x / hl, d.z / hl, maxD * hl) / hl);
-    if (d.y < 0) t = Math.min(t, o.y / -d.y); else if(d.y>0){
-      const hall=this.map.rooms[0], base=(WALL_H-o.y)/d.y;
-      if(roomAt(this.map,o.x+d.x*base,o.z+d.z*base)===hall){
-        const edge=(coord,dir,start,size)=>Math.abs(dir)<1e-8?Infinity:((start+(dir>0?size:0))*CELL-coord)/dir;
-        t=Math.min(t,(hall.ceiling-o.y)/d.y,edge(o.x,d.x,hall.x,hall.w),edge(o.z,d.z,hall.y,hall.h));
-      }else t=Math.min(t,base);
+    if (hl > 1e-4) t = Math.min(t, rayWalls(this.map, o.x, o.z, d.x / hl, d.z / hl, maxD * hl) / hl);
+    if (d.y < 0) t = Math.min(t, o.y / -d.y); else if (d.y > 0) {
+      const hall = this.map.rooms[0], base = (WALL_H - o.y) / d.y;
+      if (roomAt(this.map, o.x + d.x * base, o.z + d.z * base) === hall) {
+        const edge = (coord, dir, start, size) => Math.abs(dir) < 1e-8 ? Infinity : ((start + (dir > 0 ? size : 0)) * CELL - coord) / dir;
+        t = Math.min(t, (hall.ceiling - o.y) / d.y, edge(o.x, d.x, hall.x, hall.w), edge(o.z, d.z, hall.y, hall.h));
+      } else t = Math.min(t, base);
     }
-    t=this.barrierDistance(o,d,t);
+    let cover = null, covNormal = null, penMul = 1, penPoint = null, penNormal = null;
+    const cov = this.coverTrace(o, d, t, 0);
+    if (cov) {
+      if (cov.box.mat === 'soft' && pen >= 2) {
+        penMul = 0.4; penPoint = cov.point; penNormal = cov.normal;
+        const cov2 = this.coverTrace(o, d, t, cov.t + 0.04);
+        if (cov2 && cov2.box !== cov.box) { t = cov2.t; cover = cov2.box.mat; covNormal = cov2.normal; }
+      } else {
+        t = cov.t; cover = cov.box.mat; covNormal = cov.normal;
+      }
+    }
     let enemy = null, head = false;
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -322,15 +383,16 @@ export class Raid {
       if (tb >= 0 && tb < t) { t = tb; enemy = e; head = false; }
     }
     const point = o.clone().addScaledVector(d, t);
-    // 命中面的法线：地面/天花板，否则看命中点离哪条格子边界最近
-    let normal;
-    if (point.y < 0.02) normal = new THREE.Vector3(0, 1, 0);
-    else if (point.y > WALL_H - 0.02) normal = new THREE.Vector3(0, -1, 0);
-    else {
-      const fx = point.x / CELL - Math.round(point.x / CELL), fz = point.z / CELL - Math.round(point.z / CELL);
-      normal = Math.abs(fx) < Math.abs(fz) ? new THREE.Vector3(-Math.sign(d.x), 0, 0) : new THREE.Vector3(0, 0, -Math.sign(d.z));
+    let normal = covNormal;
+    if (!normal) {
+      if (point.y < 0.02) normal = new THREE.Vector3(0, 1, 0);
+      else if (point.y > WALL_H - 0.02) normal = new THREE.Vector3(0, -1, 0);
+      else {
+        const fx = point.x / CELL - Math.round(point.x / CELL), fz = point.z / CELL - Math.round(point.z / CELL);
+        normal = Math.abs(fx) < Math.abs(fz) ? new THREE.Vector3(-Math.sign(d.x), 0, 0) : new THREE.Vector3(0, 0, -Math.sign(d.z));
+      }
     }
-    return { t, enemy, head, point, normal };
+    return { t, enemy, head, point, normal, cover: enemy ? null : cover, penMul, penPoint, penNormal };
   }
 
   onKill(e, head, w) {
@@ -347,14 +409,35 @@ export class Raid {
     const from = new THREE.Vector3(e.x + Math.sin(e.yaw) * 0.9, 1.4, e.z + Math.cos(e.yaw) * 0.9);
     const to = new THREE.Vector3(P.x, P.eye - 0.3, P.z);
     if (!hit) { to.x += (Math.random() - 0.5) * 2.4; to.y += (Math.random() - 0.4) * 1.2; to.z += (Math.random() - 0.5) * 2.4; }
-    const path=to.clone().sub(from), len=path.length();
-    const stop=this.barrierDistance(from,path.normalize(),len);
-    if(stop<len){hit=false;to.copy(from).addScaledVector(path,stop);}
+    const path = to.clone().sub(from), len = path.length();
+    const dir = path.clone().divideScalar(Math.max(len, 1e-4));
+    const hl = Math.hypot(dir.x, dir.z);
+    let stop = len;
+    if (hl > 1e-4) stop = Math.min(stop, rayWalls(this.map, from.x, from.z, dir.x / hl, dir.z / hl, len * hl) / hl);
+    const cov = this.coverTrace(from, dir, stop, 0);
+    let dmgScale = 1;
+    if (cov) {
+      const dCov = Math.hypot(cov.point.x - P.x, cov.point.z - P.z);
+      const panCov = Math.sin(-(Math.atan2(cov.point.x - P.x, cov.point.z - P.z) - P.yaw)) * -0.9;
+      if (cov.box.mat === 'soft' && (e.T.pen || 1) >= 2) {
+        dmgScale = 0.4;
+        this.puffs.burst(cov.point, cov.normal, 4, 0.08, 0.25);
+        SFX.woodHit(dCov, panCov);
+      } else {
+        hit = false;
+        to.copy(cov.point);
+        if (cov.box.mat === 'hard') { this.glow.burst(cov.point, cov.normal, 4, 0.12, 0.18, 0xffcc66); SFX.ricochet(dCov, panCov); }
+        else { this.puffs.burst(cov.point, cov.normal, 4, 0.08, 0.25); SFX.woodHit(dCov, panCov); }
+      }
+    } else if (stop < len) {
+      hit = false;
+      to.copy(from).addScaledVector(dir, stop);
+    }
     this.tracer(from, to, 0xff8855);
     this.flashAt(from, 0.5);
     if (!hit && dist > 4 && Math.random() < 0.55) SFX.whiz(Math.sin(-(Math.atan2(e.x - P.x, e.z - P.z) - P.yaw)) * -0.9);
     if (!hit || P.dead) return;
-    let dmg = e.W.dmg * (0.85 + Math.random() * 0.25) * (e.W.pellets > 1 ? 3 : 1);
+    let dmg = e.W.dmg * (0.85 + Math.random() * 0.25) * (e.W.pellets > 1 ? 3 : 1) * dmgScale;
     const head = Math.random() < ARMOR.headChance;
     if (head) dmg *= 1.8;
     dmg = armorHit(head ? this.lo.helmet : this.lo.armor, dmg, e.T.pen || 1);
@@ -410,10 +493,25 @@ export class Raid {
       c.grid = rollLoot(c.kind);
       for (const e of c.grid.items) e.item.hidden = true;
     }
-    if (!c.opened) { c.opened = true; if (c.marker) c.marker.material.color.setHex(0x6a6058); }
+    if (!c.opened) {
+      c.opened = true;
+      if (c.marker) c.marker.material.color.setHex(0x6a6058);
+      if (c.alarm) this.triggerCoreAlarm(c);
+    }
     this.cancelHeal(); this.ads = false;
     this.loot = c; this.searchT = 0; SFX.rustle();
     this.app.openLoot(c);
+  }
+  triggerCoreAlarm(c) {
+    SFX.alarm(this.mapId);
+    this.hud.alarmFlash();
+    this.hud.banner('<span>安全警报触发</span><b>核心区警戒升级 · 附近守卫正在合围</b>', 'warn', 3.5);
+    this.combatHoldT = Math.max(this.combatHoldT, 12.0);
+    const near = this.enemies
+      .filter(e => !e.dead && Math.hypot(e.x - c.wx, e.z - c.wz) < 26)
+      .sort((a, b) => Math.hypot(a.x - c.wx, a.z - c.wz) - Math.hypot(b.x - c.wx, b.z - c.wz))
+      .slice(0, 3);
+    for (const e of near) e.hearNoise(c.wx, c.wz, true, true);
   }
   closeLoot() { this.loot = null; }
 
@@ -479,7 +577,10 @@ export class Raid {
     const T = 8;
     if (inZone && !P.dead) {
       const before = Math.ceil(T - this.extractT); this.extractT += dt; const after = Math.ceil(T - this.extractT);
-      if (after !== before) SFX.beep(after <= 3 ? 1100 : 880, 0.07);
+      if (after !== before) {
+        SFX.beep(after <= 3 ? 1100 : 880, 0.07);
+        if (after % 3 === 0) this.noise(P.x, P.z, 22, false);
+      }
       this.hud.extract(inZone.name, Math.max(0, T - this.extractT), T);
       if (this.extractT >= T) { this.extractName = inZone.name; this.finish('extract'); }
     } else { if (this.extractT > 0) this.hud.extract(null); this.extractT = 0; }

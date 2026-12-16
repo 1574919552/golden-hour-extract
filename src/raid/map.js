@@ -97,9 +97,12 @@ function plan(seed,theme){
     }
   }
   const M_NAMES = { gallery: '赛博展厅', office: '架构师暗室', security: '矩阵安保室', vault: '核心金库' };
+  const CORE = isM ? ['dome', 'vault', 'server'] : ['lobby', 'vault', 'gallery'];
+  const MID = ['security', 'office', 'suite', 'lab'];
   for (const r of rooms) {
     if (!r.type) r.type = isM ? 'bridge' : 'room';
     if (r.type === 'vault' && r !== rest[0]) r.type = isM ? 'server' : 'room';
+    r.tier = CORE.includes(r.type) ? 'core' : MID.includes(r.type) ? 'mid' : 'outer';
     r.name = (isM && M_NAMES[r.type]) || ROOM_TYPES[r.type].name;
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { floorCol[y * N + x] = ROOM_TYPES[r.type].floor; floorHard[y * N + x] = ROOM_TYPES[r.type].hard ?? (isM ? 2 : 0); }
   }
@@ -122,19 +125,33 @@ function plan(seed,theme){
   };
   const take = (arr) => arr.length ? arr.splice(ri(0, arr.length - 1), 1)[0] : null;
   const CONT = isM
-    ? { dome: ['cybercase', 'serverrack', 'terminal'], server: ['serverrack', 'serverrack', 'terminal'], bridge: ['terminal', 'cybercase', 'medbox'], lab: ['medbox', 'terminal', 'serverrack'], gallery: ['cybercase', 'cybercase', 'terminal'], office: ['terminal', 'safe', 'serverrack'], security: ['weaponcase', 'weaponcase', 'terminal', 'medbox'], vault: ['cybercase', 'safe', 'serverrack'] }
-    : { lobby: ['suitcase', 'suitcase', 'drawer'], suite: ['safe', 'suitcase', 'minibar', 'drawer'], room: ['suitcase', 'drawer', 'minibar'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox', 'minibar'], gallery: ['gallery', 'gallery', 'drawer'], office: ['pc', 'safe', 'drawer'], security: ['weaponcase', 'weaponcase', 'pc', 'medbox'], clinic: ['medbox', 'medbox', 'drawer'], vault: ['safe', 'safe', 'gallery'] };
+    ? { dome: ['cybercase', 'cybercase', 'safe', 'serverrack'], vault: ['safe', 'cybercase', 'safe', 'serverrack'], server: ['serverrack', 'serverrack', 'cybercase', 'terminal'], security: ['weaponcase', 'weaponcase', 'terminal', 'medbox'], lab: ['medbox', 'terminal', 'serverrack'], office: ['terminal', 'serverrack', 'safe'], gallery: ['cybercase', 'terminal'], bridge: ['terminal', 'medbox'] }
+    : { lobby: ['gallery', 'safe', 'gallery', 'gallery'], vault: ['safe', 'safe', 'gallery', 'safe'], gallery: ['gallery', 'gallery', 'safe'], security: ['weaponcase', 'weaponcase', 'medbox', 'pc'], office: ['pc', 'drawer', 'safe'], suite: ['suitcase', 'minibar', 'safe'], bar: ['minibar', 'minibar', 'drawer'], kitchen: ['drawer', 'medbox'], clinic: ['medbox', 'medbox'], room: ['suitcase', 'drawer'] };
   const PROP = isM
-    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'desk'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'coolpod', 'locker'], gallery: ['plinth', 'plinth', 'bench'], office: ['desk', 'serverbank', 'robotarm'], security: ['desk', 'locker'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
-    : { lobby: ['sofa', 'planter', 'pillar', 'table'], suite: ['bed', 'sofa', 'shelf'], room: ['bed', 'table'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'shelf'], gallery: ['plinth', 'plinth'], office: ['desk', 'shelf'], security: ['desk', 'locker'], clinic: ['bed', 'locker'], vault: ['shelf'] };
+    ? { dome: ['pillar', 'plinth', 'bench', 'serverbank', 'coolpod'], server: ['serverbank', 'coolpod', 'coolpod', 'pillar', 'console'], bridge: ['pillar', 'plinth', 'bench'], lab: ['robotarm', 'robotarm', 'labtable', 'coolpod', 'locker'], gallery: ['plinth', 'plinth', 'bench'], office: ['console', 'desk', 'serverbank', 'bookshelf'], security: ['console', 'desk', 'locker', 'crates'], vault: ['pillar', 'plinth', 'serverbank', 'coolpod'] }
+    : { lobby: ['sofa', 'planter', 'pillar', 'luggagecart'], suite: ['bed', 'sofa', 'bookshelf', 'table'], room: ['bed', 'table', 'luggagecart'], bar: ['counter', 'stool', 'table'], kitchen: ['counter', 'counter', 'crates'], gallery: ['plinth', 'plinth', 'bench'], office: ['desk', 'bookshelf', 'console'], security: ['console', 'desk', 'locker', 'crates'], clinic: ['labtable', 'bed', 'locker'], vault: ['crates', 'shelf'] };
   const place = (x,y,kind,face=0,tall=false) => {
     if (at(x,y)!==0) return;
     set(x,y,tall?2:3); props.push({x,y,kind,face,tall});
   };
   for (const r of rooms) {
     const edge = freeEdge(r).filter(c=>r.type!=='lobby'||(c.y>r.y+1&&c.x!==r.x));
-    const nC = Math.min(CONT[r.type].length, 1 + Math.floor(r.w * r.h / 22));
-    for (let i = 0; i < nC; i++) { const c = take(edge); if (!c) break; set(c.x, c.y, 3); containers.push({ x: c.x, y: c.y, face: c.face, kind: CONT[r.type][i % CONT[r.type].length], room: r.id }); }
+    const list = CONT[r.type] || ['drawer'];
+    const nC = r.tier === 'core'
+      ? Math.min(list.length, Math.max(3, Math.floor(r.w * r.h / 18)))
+      : r.tier === 'mid'
+        ? Math.min(list.length, 2 + (rng() < 0.45 ? 1 : 0))
+        : Math.min(list.length, 1 + (rng() < 0.35 ? 1 : 0));
+    let alarmCount = 0;
+    for (let i = 0; i < nC; i++) {
+      let kind = list[i % list.length];
+      if ((r.type === 'office' || r.type === 'suite') && kind === 'safe' && rng() > (r.type === 'office' ? 0.35 : 0.3)) kind = 'drawer';
+      const c = take(edge); if (!c) break;
+      set(c.x, c.y, 3);
+      const alarm = r.tier === 'core' && (kind === 'safe' || kind === 'gallery' || kind === 'cybercase') && alarmCount < 2;
+      if (alarm) alarmCount++;
+      containers.push({ x: c.x, y: c.y, face: c.face, kind, room: r.id, alarm });
+    }
     const cx=Math.floor(r.cx);
     if(r.type==='dome'){
       place(cx,Math.floor(r.cy),'holo');
@@ -164,7 +181,7 @@ function plan(seed,theme){
     const nP = Math.max(['lab','server'].includes(r.type)?3:0,Math.floor(r.w*r.h/16));
     for (let i = 0; i < nP; i++) {
       const kind = i===0&&r.type==='lab'?'robotarm':r.type==='server'&&i<3?'coolpod':PROP[r.type][ri(0, PROP[r.type].length - 1)];
-      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank' || kind === 'coolpod';
+      const tall = kind === 'pillar' || kind === 'shelf' || kind === 'locker' || kind === 'serverbank' || kind === 'coolpod' || kind === 'bookshelf';
       let c;
       if (kind === 'pillar' || kind === 'plinth' || kind === 'table' || kind === 'sofa' || kind === 'stool' || kind === 'planter' || kind === 'holo') {
         // 房间中部
@@ -303,6 +320,23 @@ export function rayGrid(map, ox, oz, dx, dz, maxD) {
     }
   }
   return best;
+}
+
+// 纯墙体射线（只检测格值 1 的实心墙；家具/容器改用精确 3D AABB 检测）
+export function rayWalls(map, ox, oz, dx, dz, maxD) {
+  let cx = Math.floor(ox / CELL), cy = Math.floor(oz / CELL);
+  if (map.at(cx, cy) === 1) return 0;
+  const stepX = dx > 0 ? 1 : -1, stepY = dz > 0 ? 1 : -1;
+  const tdx = Math.abs(CELL / (dx || 1e-9)), tdy = Math.abs(CELL / (dz || 1e-9));
+  let tx = ((dx > 0 ? (cx + 1) * CELL - ox : ox - cx * CELL)) / Math.abs(dx || 1e-9);
+  let ty = ((dz > 0 ? (cy + 1) * CELL - oz : oz - cy * CELL)) / Math.abs(dz || 1e-9);
+  let t = 0;
+  while (t < maxD) {
+    if (tx < ty) { t = tx; tx += tdx; cx += stepX; } else { t = ty; ty += tdy; cy += stepY; }
+    if (t >= maxD) break;
+    if (map.at(cx, cy) === 1) return t;
+  }
+  return maxD;
 }
 
 export function hasLOS(map, ax, az, bx, bz) {

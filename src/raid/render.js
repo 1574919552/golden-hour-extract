@@ -82,8 +82,8 @@ export function buildScene(map, renderer) {
   map.barriers = [];
   map.colGrid = Array.from({ length: N * N }, () => null);
   const aoMats = [];
-  const addCol = (x0, z0, x1, z1, y1, tall) => {
-    const box = { x0, z0, x1, z1, y1, tall };
+  const addCol = (x0, z0, x1, z1, y1, tall, mat = 'hard') => {
+    const box = { x0, z0, x1, z1, y1, tall, mat };
     map.colliders.push(box);
     const cx0 = Math.max(0, Math.floor(x0 / CELL)), cx1 = Math.min(N - 1, Math.floor(x1 / CELL));
     const cy0 = Math.max(0, Math.floor(z0 / CELL)), cy1 = Math.min(N - 1, Math.floor(z1 / CELL));
@@ -282,22 +282,24 @@ export function buildScene(map, renderer) {
   const M = propMats(), mat = (c, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
   const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); return b; };
   const propRoot = new THREE.Group();
+  const SOFT_PROPS = new Set(['barrier', 'desk', 'table', 'sofa', 'bed', 'velvet', 'bookshelf', 'crates', 'counter', 'planter', 'shelf', 'stool']);
   for (const p of map.props) {
     const grp = new THREE.Group(); (PROPS[p.kind] || PROPS.table)(grp, M, theme,p);
     const px = (p.x + 0.5) * CELL, pz = (p.y + 0.5) * CELL;
     grp.position.set(px, 0, pz); grp.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][p.face] ?? 0;
     grp.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(grp);
+    const pMat = SOFT_PROPS.has(p.kind) ? 'soft' : 'hard';
     if (p.kind === 'holo') {
-      addCol(px-.84,pz-.84,px+.84,pz+.84,.42,false);
-      for(const s of [-1,1]) addCol(px+s*1.67-.05,pz-2,px+s*1.67+.05,pz+2,1,false);
+      addCol(px-.84,pz-.84,px+.84,pz+.84,.42,false,'hard');
+      for(const s of [-1,1]) addCol(px+s*1.67-.05,pz-2,px+s*1.67+.05,pz+2,1,false,'hard');
     }
     else if (p.kind === 'planter') {
-      addCol(px - 0.36, pz - 0.36, px + 0.36, pz + 0.36, b.max.y, !!p.tall);
+      addCol(px - 0.36, pz - 0.36, px + 0.36, pz + 0.36, b.max.y, !!p.tall, pMat);
     } else {
       const ix = (b.max.x - b.min.x) > 0.4 ? 0.02 : 0;
       const iz = (b.max.z - b.min.z) > 0.4 ? 0.02 : 0;
-      addCol(b.min.x + ix, b.min.z + iz, b.max.x - ix, b.max.z - iz, b.max.y, !!p.tall);
+      addCol(b.min.x + ix, b.min.z + iz, b.max.x - ix, b.max.z - iz, b.max.y, !!p.tall, pMat);
     }
     if(p.kind==='barrier') map.barriers.push(map.colliders.at(-1));
     propRoot.add(grp);
@@ -345,7 +347,8 @@ export function buildScene(map, renderer) {
     const b = new THREE.Box3().setFromObject(grp);
     const tall = c.kind === 'serverrack' || c.kind === 'cybercase';
     if (tall) map.g[c.y * N + c.x] = 2;
-    addCol(b.min.x, b.min.z, b.max.x, b.max.z, b.max.y, tall);
+    const cMat = (c.kind === 'drawer' || c.kind === 'suitcase') ? 'soft' : 'hard';
+    addCol(b.min.x, b.min.z, b.max.x, b.max.z, b.max.y, tall, cMat);
     const mk = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: isM ? 0x5cf7e0 : 0xffb35c, fog: false }));
     mk.position.set((c.x + 0.5) * CELL, tall ? 2.45 : 1.9, (c.y + 0.5) * CELL); scene.add(mk);
     c.mesh = grp; c.marker = mk;

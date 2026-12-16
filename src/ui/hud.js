@@ -49,8 +49,19 @@ export class Hud {
       if (v === 0) x.fillStyle = 'rgba(200,180,150,.42)'; else if (v === 3) x.fillStyle = 'rgba(200,180,150,.26)'; else if (v === 2) x.fillStyle = 'rgba(80,60,50,.8)'; else continue;
       x.fillRect(i * 4, y * 4, 4, 4);
     }
-    x.font = 'bold 9px sans-serif'; x.fillStyle = 'rgba(255,220,170,.55)'; x.textAlign = 'center';
-    for (const r of map.rooms) x.fillText(r.name, (r.x + r.w / 2) * 4, (r.y + r.h / 2) * 4 + 3);
+    for (const r of map.rooms) {
+      if (r.tier === 'core') {
+        x.fillStyle = 'rgba(255,80,45,0.16)'; x.fillRect(r.x * 4, r.y * 4, r.w * 4, r.h * 4);
+        x.strokeStyle = 'rgba(255,130,70,0.58)'; x.lineWidth = 1; x.strokeRect(r.x * 4 + 0.5, r.y * 4 + 0.5, r.w * 4 - 1, r.h * 4 - 1);
+      } else if (r.tier === 'mid') {
+        x.fillStyle = 'rgba(255,190,90,0.06)'; x.fillRect(r.x * 4, r.y * 4, r.w * 4, r.h * 4);
+      }
+    }
+    x.font = 'bold 9px sans-serif'; x.textAlign = 'center';
+    for (const r of map.rooms) {
+      x.fillStyle = r.tier === 'core' ? 'rgba(255,190,120,0.88)' : 'rgba(255,220,170,.55)';
+      x.fillText((r.tier === 'core' ? '★ ' : '') + r.name, (r.x + r.w / 2) * 4, (r.y + r.h / 2) * 4 + 3);
+    }
     this.base = c;
   }
 
@@ -138,5 +149,6 @@ export class Hud {
     if (this.dmgInds.length > 6) { const old = this.dmgInds.shift(); old.el.remove(); }
     this.hitFlash = Math.min(1, this.hitFlash + Math.min(0.85, 0.35 + dmg / 55));
   }
+  alarmFlash() { this.hitFlash = Math.max(this.hitFlash, 0.65); }
   toggleBig(on) { this.el['h-bigmap'].classList.toggle('hidden', !on); if (on) this.mmT = 0; }
 }

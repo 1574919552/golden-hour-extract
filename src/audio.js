@@ -136,3 +136,27 @@ export function step(dist = 0, pan = 0) { const c = init(); if (!c) return; cons
 export function rustle() { const c = init(); if (!c) return; noise(bus(c.currentTime, {}), c.currentTime, 0.12, { f: 1800, q: 1.2, gain: 0.18 }); }
 export function found(r) { const c = init(); if (!c) return; const t = c.currentTime; tone(bus(t, {}), t, 0.25 + r * 0.1, [440, 520, 660, 880, 1100][r] || 440, 0, 0.12 + r * 0.03, 'triangle', 0.01); }
 export function beep(f = 880, d = 0.08) { const c = init(); if (!c) return; const t = c.currentTime; tone(bus(t, {}), t, d, f, 0, 0.12, 'square', 0.002); }
+export function ricochet(dist = 0, pan = 0) {
+  const c = init(); if (!c || dist > 35) return; const t = c.currentTime, out = bus(t, distOpts(dist, pan, { send: 0.28 }));
+  tone(out, t, 0.15, 2200 + Math.random() * 900, 950 + Math.random() * 400, 0.14, 'triangle', 0.001);
+  noise(out, t, 0.03, { type: 'highpass', f: 3400, gain: 0.22 });
+}
+export function woodHit(dist = 0, pan = 0) {
+  const c = init(); if (!c || dist > 35) return; const t = c.currentTime, out = bus(t, distOpts(dist, pan, { send: 0.18 }));
+  noise(out, t, 0.055, { type: 'bandpass', f: 950, q: 1.4, gain: 0.34 });
+  tone(out, t, 0.06, 175, 78, 0.22, 'triangle', 0.001);
+}
+export function alarm(theme = 'solstice') {
+  const c = init(); if (!c) return; const t = c.currentTime, out = bus(t, { send: 0.45 });
+  if (duckCb) duckCb(0.35, 0.25, 0.8);
+  for (let i = 0; i < 3; i++) {
+    const st = t + i * 0.55;
+    if (theme === 'matrix') {
+      tone(out, st, 0.24, 920, 740, 0.14, 'sawtooth', 0.01);
+      tone(out, st + 0.24, 0.22, 620, 560, 0.12, 'triangle', 0.01);
+    } else {
+      tone(out, st, 0.32, 784, 0, 0.14, 'triangle', 0.008);
+      tone(out, st + 0.05, 0.32, 1175, 0, 0.09, 'sine', 0.008);
+    }
+  }
+}
